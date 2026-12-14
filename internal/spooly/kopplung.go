@@ -63,6 +63,13 @@ func (c *Client) Warten(ctx context.Context, code Geraetecode) error {
 			if err := json.Unmarshal(body, &a); err != nil || a.AccessToken == "" {
 				return errors.New("spooly: Token-Antwort unbrauchbar")
 			}
+			// Mit Abmelden und Erneuern abgestimmt: nach einem Trennen kommt
+			// kein Token mehr in die Datei.
+			c.rmu.Lock()
+			defer c.rmu.Unlock()
+			if err := ctx.Err(); err != nil {
+				return err
+			}
 			return c.speichern(a)
 		}
 

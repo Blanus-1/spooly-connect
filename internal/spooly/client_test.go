@@ -181,7 +181,7 @@ func TestErneuernBei401(t *testing.T) {
 	koppeln(t, ts, c, `{"access_token":"alt","refresh_token":"r1","expires_in":3600}`)
 
 	ts.setze(pfadToken, testAntwort{200, tokenOK})
-	ts.setze(pfadDruck+"/k1/state", testAntwort{401, `{"error":{"code":"unauthorized"}}`}, testAntwort{200, `{"ok":true,"new":1,"total":1}`})
+	ts.setze(pfadDruck+"/k1/state", testAntwort{401, `{"detail":{"code":"unauthorized"}}`}, testAntwort{200, `{"ok":true,"new":1,"total":1}`})
 
 	a, err := c.StandMelden(context.Background(), "k1", Stand{Firmware: "8.0.2"})
 	if err != nil || !a.OK || a.New != 1 {
@@ -257,15 +257,15 @@ func TestFehlerKlassen(t *testing.T) {
 		body   string
 		klasse Klasse
 	}{
-		{404, `{"error":{"code":"not_found","message":"unbekannt"}}`, KlasseNeuAnmelden},
-		{409, `{"error":{"code":"cloud_active","message":"Dieser Drucker hängt an der Cloud"}}`, KlasseCloudAktiv},
-		{409, `{"error":{"code":"anderes"}}`, KlasseWiederholen},
+		{404, `{"detail":{"code":"not_found","message":"unbekannt"}}`, KlasseNeuAnmelden},
+		{409, `{"detail":{"code":"cloud_active","message":"Dieser Drucker hängt an der Cloud"}}`, KlasseCloudAktiv},
+		{409, `{"detail":{"code":"anderes"}}`, KlasseWiederholen},
 		{413, `{}`, KlasseVerwerfen},
 		{422, `{"detail":"kaputt"}`, KlasseVerwerfen},
 		{429, `{}`, KlasseWiederholen},
 		{500, `oops`, KlasseWiederholen},
 		{503, `{}`, KlasseWiederholen},
-		{403, `{"error":{"code":"feature_disabled"}}`, KlasseWiederholen},
+		{403, `{"detail":{"code":"feature_disabled"}}`, KlasseWiederholen},
 	}
 	for _, f := range faelle {
 		ts.setze(pfadDruck+"/k1/state", testAntwort{f.status, f.body})
@@ -275,17 +275,40 @@ func TestFehlerKlassen(t *testing.T) {
 		}
 	}
 
-	ts.setze(pfadDruck+"/k1/state", testAntwort{409, `{"error":{"code":"cloud_active","message":"Dieser Drucker hängt an der Cloud"}}`})
+	ts.setze(pfadDruck+"/k1/state", testAntwort{409, `{"detail":{"code":"cloud_active","message":"Dieser Drucker hängt an der Cloud"}}`})
 	_, err := c.StandMelden(context.Background(), "k1", Stand{})
 	var api *APIFehler
 	if !errors.As(err, &api) || api.Message != "Dieser Drucker hängt an der Cloud" {
 		t.Errorf("Text aus error.message: %v", err)
 	}
 
-	ts.setze(pfadDruck+"/k1/state", testAntwort{403, `{"error":{"code":"feature_disabled"}}`})
+	ts.setze(pfadDruck+"/k1/state", testAntwort{403, `{"detail":{"code":"feature_disabled"}}`})
 	_, err = c.StandMelden(context.Background(), "k1", Stand{})
 	if !NichtFreigeschaltet(err) {
 		t.Errorf("feature_disabled nicht erkannt: %v", err)
+	}
+}
+
+func TestCodeFehlerImDetailFormat(t *testing.T) {
+	ts, c := neuerTestServer(t)
+	ts.setze(pfadCode, testAntwort{403, `{"detail":{"code":"feature_disabled","message":"Noch nicht freigeschaltet"}}`})
+	_, err := c.CodeHolen(context.Background())
+	var of *OAuthFehler
+	if !errors.As(err, &of) || of.Status != 403 || of.Code != "feature_disabled" || of.Text != "Noch nicht freigeschaltet" {
+		t.Errorf("Fehler: %v", err)
+	}
+}
+
+func TestKeinTokenNachAbbruch(t *testing.T) {
+	ts, c := neuerTestServer(t)
+	ts.setze(pfadToken, testAntwort{200, tokenOK})
+	ctx, abbruch := context.WithCancel(context.Background())
+	c.schlafen = func(context.Context, time.Duration) error {
+		abbruch()
+		return nil
+	}
+	if err := c.Warten(ctx, Geraetecode{DeviceCode: "dc"}); err == nil || c.Gekoppelt() {
+		t.Errorf("nach Abbruch gekoppelt: %v", err)
 	}
 }
 

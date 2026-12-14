@@ -40,8 +40,9 @@ func (e *APIFehler) Error() string {
 	return fmt.Sprintf("spooly: http %d %s %s", e.Status, e.Code, e.Message)
 }
 
-// leseFehler zerlegt den Körper einer Fehlerantwort. Erlaubt sind
-// {"error":{"code","message"}}, {"error":"code"} und {"detail":"text"}.
+// leseFehler zerlegt den Körper einer Fehlerantwort. Die API antwortet mit
+// {"detail":{"code","message"}}, die OAuth-Token-Route mit {"error":"code"}.
+// Zur Sicherheit gelten auch {"error":{"code","message"}} und {"detail":"text"}.
 func leseFehler(body []byte) (code, text string) {
 	var huelle struct {
 		Error  json.RawMessage `json:"error"`
@@ -54,6 +55,9 @@ func leseFehler(body []byte) (code, text string) {
 	var objekt struct {
 		Code    string `json:"code"`
 		Message string `json:"message"`
+	}
+	if json.Unmarshal(huelle.Detail, &objekt) == nil && objekt.Code != "" {
+		return objekt.Code, objekt.Message
 	}
 	if json.Unmarshal(huelle.Error, &objekt) == nil && objekt.Code != "" {
 		return objekt.Code, objekt.Message
@@ -88,7 +92,8 @@ const (
 	KlasseVerwerfen
 	// KlasseNeuAnmelden: 404, der Drucker ist in Spooly nicht bekannt.
 	KlasseNeuAnmelden
-	// KlasseCloudAktiv: 409, der Drucker hängt noch an der Prusa-Cloud.
+	// KlasseCloudAktiv: 409, der Drucker hängt noch an der Prusa-Cloud. Der
+	// Hinweis gehört zum Drucker, die Meldung wird später noch einmal versucht.
 	KlasseCloudAktiv
 	// KlasseNeuVerbinden: 401 nach dem Erneuern oder Token weg.
 	KlasseNeuVerbinden
