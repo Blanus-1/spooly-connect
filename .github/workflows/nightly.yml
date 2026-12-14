@@ -62,7 +62,9 @@ jobs:
         run: |
           mkdir release
           go build -trimpath -o release/spooly-connect_linux_amd64 .
-          cp module.yaml release/
+          # Ohne Bündel: der Block ui steht am Ende der Datei.
+          zeile=$(grep -n '^# Die Oberfläche in Connect' module.yaml | cut -d: -f1)
+          head -n "$((zeile - 1))" module.yaml > release/module.yaml
 
       - name: Modul installieren
         working-directory: server
