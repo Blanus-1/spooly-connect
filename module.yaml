@@ -1,0 +1,63 @@
+# Manifest of the Spooly module for Prusa Connect.
+#
+# The namespace is derived from the repository address:
+# com.github.aux.blanus-1.spooly-connect.
+name: spooly-connect
+kind: sink
+version: 0.1.0
+license: MIT
+title: Spooly
+summary: Books the filament each print used to your spools in Spooly and shows your printers there.
+codeowner: Spooly
+issue_tracker: https://github.com/Blanus-1/spooly-connect/issues
+lifecycle: beta
+contract_major: 1
+openapi: internal/api/openapi.json
+
+platforms:
+  - linux_amd64
+  - linux_arm64
+  - linux_arm
+  - darwin_amd64
+  - darwin_arm64
+  - windows_amd64
+
+require:
+  core: ">=0.1.0-beta.3"
+  core-device.list: "*"
+  core-device.get: "*"
+  core-device.job_history: "*"
+  core-bus.subscribe: "*"
+
+# The module only reads: printers, their state and finished prints.
+permissions:
+  - observe
+
+# Lets the module offer to take over the spool stock of Materials. It works
+# without Materials.
+suggest:
+  com.github.aux.prusa3d.materials: "Spooly can take over the spools you keep in Materials."
+calls:
+  - com.github.aux.prusa3d.materials
+
+needs:
+  memory_mib: 64
+  data: true
+
+options:
+  - key: spooly_url
+    type: url
+    default: "https://spooly.eu"
+    summary: The Spooly server. Only https://spooly.eu and https://dev.spooly.eu are accepted.
+
+egress:
+  - host: spooly.eu
+    ports: [443]
+    from: process
+    why: Links this server to your Spooly account and books the filament of each print to your spools.
+    sends: Printer name, model, serial number, firmware and state, the filament in each tool or slot (material, color, spool NFC id, grams), and finished prints with file name, times and grams used. No files, no camera images.
+  - host: dev.spooly.eu
+    ports: [443]
+    from: process
+    why: Spooly's test server. Only used when the operator sets spooly_url to it.
+    sends: The same data as for spooly.eu, only when spooly_url points to dev.spooly.eu.
