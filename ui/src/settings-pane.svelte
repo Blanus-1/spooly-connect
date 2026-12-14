@@ -34,7 +34,7 @@
   const daten = heldDaten();
 
   const status = $derived(daten.status.value);
-  const plan = $derived(daten.account.value);
+  const account = $derived(daten.account.value);
   let shown = $state.raw<Status | undefined>(undefined);
   let busy = $state(false);
   let fault = $state.raw<unknown>(undefined);
@@ -128,7 +128,9 @@
       {
         id: 'account',
         label: t('settings.account'),
-        value: plan ? t(`settings.plan.${plan}`) : '',
+        value: account
+          ? `${account.email_hint} · ${t(`settings.plan.${account.plan}`)}`
+          : '',
       },
       {
         id: 'printers',

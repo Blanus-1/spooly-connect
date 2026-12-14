@@ -113,6 +113,11 @@ export interface Job {
   spools?: JobSpool[];
 }
 
+export interface Account {
+  email_hint: string;
+  plan: 'free' | 'trial' | 'pro';
+}
+
 export interface MaterialsSpool {
   materials_id: string;
   material: string;
@@ -183,7 +188,7 @@ export const routesOn = (host: ModuleHost) => {
     status: (signal?: AbortSignal) => call<Status>('GET', '/status', {}, signal),
     pair: () => call<Status>('POST', '/koppeln'),
     disconnect: () => call<Status>('POST', '/trennen'),
-    account: () => call<{ plan: 'free' | 'trial' | 'pro' }>('GET', '/konto'),
+    account: () => call<Account>('GET', '/konto'),
     spools: (signal?: AbortSignal) =>
       call<SpoolList>('GET', '/spulen', {}, signal),
     slots: (signal?: AbortSignal) =>

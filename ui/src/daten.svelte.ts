@@ -3,6 +3,7 @@
 import type { ModuleHost } from '@prusa/connect-ui/slots';
 
 import {
+  type Account,
   type Job,
   type MaterialsStock,
   type Placement,
@@ -113,7 +114,7 @@ export class Daten {
   readonly status: Feed<Status>;
   readonly placement: Feed<Placement>;
   readonly spools: Feed<SpoolList>;
-  readonly account: Feed<'free' | 'trial' | 'pro'>;
+  readonly account: Feed<Account>;
   readonly materials: Feed<MaterialsStock>;
   readonly jobs: Jobs;
 
@@ -124,7 +125,7 @@ export class Daten {
     this.status = new Feed((s) => r.status(s), host.signal);
     this.placement = new Feed((s) => r.slots(s), host.signal);
     this.spools = new Feed((s) => r.spools(s), host.signal);
-    this.account = new Feed(async () => (await r.account()).plan, host.signal);
+    this.account = new Feed(() => r.account(), host.signal);
     this.materials = new Feed((s) => r.materials(s), host.signal);
     this.jobs = new Jobs(r, host.signal);
   }
