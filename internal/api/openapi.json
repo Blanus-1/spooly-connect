@@ -1,0 +1,125 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "Spooly",
+    "version": "0.1.0",
+    "description": "Pairing status and controls of the Spooly module."
+  },
+  "paths": {
+    "/status": {
+      "get": {
+        "operationId": "getStatus",
+        "summary": "Pairing and printer status",
+        "description": "Returns whether the module is paired with a Spooly account, the pairing code while one is shown, the printers it reports, the number of messages waiting to be sent and the last successful contact.",
+        "responses": {
+          "200": {
+            "description": "The current status.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Status" }
+              }
+            }
+          },
+          "503": {
+            "description": "The module has not been configured yet."
+          }
+        }
+      }
+    },
+    "/koppeln": {
+      "post": {
+        "operationId": "startPairing",
+        "summary": "Start pairing",
+        "description": "Asks Spooly for a pairing code and waits in the background until the code is confirmed in Spooly. Does nothing while the module is paired or a code is still valid. Returns the status, which carries the code.",
+        "responses": {
+          "200": {
+            "description": "The status after the request.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Status" }
+              }
+            }
+          },
+          "503": {
+            "description": "The module has not been configured yet."
+          }
+        }
+      }
+    },
+    "/trennen": {
+      "post": {
+        "operationId": "disconnect",
+        "summary": "Disconnect from Spooly",
+        "description": "Forgets the Spooly tokens, the messages waiting to be sent and what the module remembers about running prints. The printers stay in the Spooly account. Returns the status.",
+        "responses": {
+          "200": {
+            "description": "The status after disconnecting.",
+            "content": {
+              "application/json": {
+                "schema": { "$ref": "#/components/schemas/Status" }
+              }
+            }
+          },
+          "503": {
+            "description": "The module has not been configured yet."
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "schemas": {
+      "Status": {
+        "type": "object",
+        "required": ["state", "spooly_url", "printers", "buffer"],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": ["unpaired", "waiting", "paired", "reconnect"],
+            "description": "unpaired: not paired. waiting: a code is shown. paired: paired. reconnect: Spooly refused the stored token, pair again."
+          },
+          "code": { "type": "string", "description": "The pairing code to enter in Spooly, while state is waiting." },
+          "code_url": { "type": "string", "description": "Link that opens Spooly with the code filled in." },
+          "code_until": { "type": "integer", "description": "Unix time until which the code is valid." },
+          "code_error": {
+            "type": "string",
+            "enum": ["denied", "expired", "failed", "unreachable"],
+            "description": "Why the last pairing attempt ended without a pairing."
+          },
+          "spooly_url": { "type": "string", "description": "The Spooly server the module talks to." },
+          "printers": {
+            "type": "array",
+            "items": { "$ref": "#/components/schemas/Printer" }
+          },
+          "buffer": { "type": "integer", "description": "Messages waiting to be sent to Spooly." },
+          "last_contact": { "type": "integer", "description": "Unix time of the last accepted message." }
+        }
+      },
+      "Printer": {
+        "type": "object",
+        "required": ["name", "online", "state"],
+        "properties": {
+          "name": { "type": "string" },
+          "online": { "type": "boolean", "description": "Whether Connect currently has a connection to the printer." },
+          "state": {
+            "type": "string",
+            "enum": ["ok", "pending", "cloud_active"],
+            "description": "ok: known to Spooly. pending: not announced yet. cloud_active: the printer is still connected to Prusa Cloud in Spooly."
+          },
+          "spooly_status": {
+            "type": "string",
+            "enum": ["new", "adopted", "known"],
+            "description": "How Spooly met the printer: new, adopted from the Prusa Cloud connection by serial number, or known already."
+          },
+          "notice": { "type": "string", "description": "Text from Spooly to show to the user." },
+          "notice_code": {
+            "type": "string",
+            "enum": ["cloud_active", "not_enabled"],
+            "description": "Machine-readable reason behind the notice."
+          },
+          "last_contact": { "type": "integer", "description": "Unix time of the last accepted message for this printer." }
+        }
+      }
+    }
+  }
+}
