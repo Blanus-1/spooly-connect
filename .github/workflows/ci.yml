@@ -1,0 +1,49 @@
+name: CI
+
+on:
+  push:
+    branches: ['**']
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: gofmt
+        run: |
+          if [ -n "$(gofmt -l .)" ]; then
+            gofmt -d .
+            exit 1
+          fi
+      - name: Version in main.go und module.yaml gleich
+        run: |
+          code=$(sed -n 's/^const version = "\(.*\)"$/\1/p' main.go)
+          manifest=$(sed -n 's/^version:[[:space:]]*//p' module.yaml | head -1)
+          echo "main.go: $code, module.yaml: $manifest"
+          test -n "$code" && test "$code" = "$manifest"
+      - run: go vet ./...
+      # Die Konformitätsvektoren holt der Test aus dem Prusa-Repo, dafür muss das Netz da sein.
+      - run: go test ./...
+
+  # Prusas Builder im Trockenlauf: baut alle Plattformen, prüft Manifest und
+  # Binärköpfe und signiert mit einem Wegwerf-Schlüssel, lädt aber nichts hoch.
+  marktplatz:
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write
+    uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    with:
+      path: .
+      core-ref: v0.1.0-beta.3
+      dry-run: true
+      check-version: false

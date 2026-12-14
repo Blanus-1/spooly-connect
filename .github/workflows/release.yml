@@ -1,0 +1,24 @@
+name: Publish to Plugin Marketplace
+
+# Ein GitHub-Release mit dem Tag v<version> (Version aus module.yaml) gibt den
+# Commit an den Builder von Prusa. Ein Pre-Release geht in den Beta-Kanal, der
+# Release-Text wird zum Changelog. Danach prüft ein Mensch bei Prusa.
+on:
+  release:
+    types: [published]
+
+jobs:
+  publish:
+    uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
+    with:
+      path: .
+      core-ref: v0.1.0-beta.3
+      environment: release
+    # Der Schlüssel liegt im Environment "release". Er wird mit Namen durchgereicht,
+    # "secrets: inherit" erreicht den Builder in der anderen Organisation nicht.
+    secrets:
+      PRUSA_CONNECT_EXTENSION_SIGNING_KEY: ${{ secrets.PRUSA_CONNECT_EXTENSION_SIGNING_KEY }}
+    permissions:
+      contents: read
+      id-token: write
+      attestations: write

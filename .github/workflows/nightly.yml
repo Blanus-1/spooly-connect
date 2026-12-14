@@ -1,0 +1,161 @@
+name: Nightly
+
+# Jede Nacht: das neueste Prusa-Connect-Release, ein simulierter Core One mit
+# NFC-Spule (printersim), unser Modul, und als Gegenstelle dev.spooly.eu. Am
+# Ende muss ein Druck mit gemessenen Gramm in Spooly stehen. Bricht etwas, weil
+# Prusa die Schnittstelle geändert hat, öffnet der Lauf ein Issue.
+#
+# Stellen mit TODO sind aus der Doku von Prusa nicht eindeutig und müssen beim
+# ersten echten Lauf gegen das Release geprüft werden.
+on:
+  schedule:
+    - cron: '17 2 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  ende-zu-ende:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
+      SPOOLY_URL: https://dev.spooly.eu
+      CONNECT_ADDR: 127.0.0.1:8080
+      SETUP_CODE: NGHT-0000-0001
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+
+      - name: Neuestes Prusa-Connect-Release finden
+        run: |
+          tag=$(gh api 'repos/prusa3d/prusa-connect/releases?per_page=1' --jq '.[0].tag_name')
+          echo "CONNECT_TAG=$tag" >> "$GITHUB_ENV"
+          echo "Prusa Connect $tag"
+      - name: Server herunterladen
+        run: |
+          mkdir -p server && cd server
+          gh release download "$CONNECT_TAG" -R prusa3d/prusa-connect -p 'prusa_connect_amd64'
+          chmod +x prusa_connect_amd64
+          ./prusa_connect_amd64 --version
+      - name: Simulator aus dem Quellcode von Prusa holen
+        run: git clone --quiet --depth 1 --branch "$CONNECT_TAG" https://github.com/prusa3d/prusa-connect.git prusa-src
+
+      - name: Modul bauen und als Release-Ordner ablegen
+        run: |
+          mkdir release
+          go build -trimpath -o release/spooly-connect_linux_amd64 .
+          cp module.yaml release/
+
+      - name: Modul installieren
+        working-directory: server
+        run: |
+          ./prusa_connect_amd64 module add github.com/blanus-1/spooly-connect@0.1.0 -from ../release -approve
+          ./prusa_connect_amd64 module list
+
+      # TODO: Schlüssel und Ort stimmen mit der Doku (getting-started.md,
+      # printer-configuration.md) nur dem Sinn nach. Beim ersten Lauf prüfen:
+      # setup_code, Verbinder-Modus "none" (Drucker ohne Freigabe zulassen) und
+      # die Einstellung spooly_url des Moduls.
+      - name: Server konfigurieren
+        working-directory: server
+        run: |
+          mkdir -p config
+          cat > config/config.yaml <<YAML
+          core:
+            auth:
+              setup_code: "$SETUP_CODE"
+            connectors:
+              xbuddy:
+                config:
+                  mode: none
+          resources:
+            sink:
+              spooly-connect:
+                config:
+                  spooly_url: "$SPOOLY_URL"
+          YAML
+
+      - name: Server starten und einrichten
+        working-directory: server
+        run: |
+          nohup ./prusa_connect_amd64 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS "http://$CONNECT_ADDR/api/v1/health" > /dev/null && break
+            sleep 1
+          done
+          curl -fsS -X POST "http://$CONNECT_ADDR/api/v1/setup" \
+            -H 'content-type: application/json' \
+            -d "{\"code\":\"$SETUP_CODE\",\"mode\":\"open\",\"admission\":\"open\"}"
+
+      # TODO: Der Datenordner des Moduls steht in der Ausgabe von "module list".
+      # Dort liegt der Token von Spooly als Datei. Der Test-Token ersetzt die
+      # Kopplung per Code, die sich nicht automatisieren lässt.
+      - name: Spooly-Token für die Kopplung ablegen
+        working-directory: server
+        run: |
+          dir=$(find config/config.d/modules -type d -name data | head -1)
+          test -n "$dir" || { echo "::error::Datenordner des Moduls nicht gefunden"; exit 1; }
+          umask 077
+          printf '{"access_token":"%s"}' "$SPOOLY_TEST_TOKEN" > "$dir/spooly-token.json"
+          # Das Modul liest die Datei beim Start: einmal neu starten.
+          pkill -f prusa_connect_amd64 || true
+          sleep 2
+          nohup ./prusa_connect_amd64 > server.log 2>&1 &
+          for i in $(seq 1 60); do
+            curl -fsS "http://$CONNECT_ADDR/api/v1/health" > /dev/null && break
+            sleep 1
+          done
+
+      - name: Simulierten Core One mit NFC-Spule starten
+        working-directory: prusa-src
+        run: |
+          nohup go run ./tools/printersim -url "http://$CONNECT_ADDR" -model COREONE -tagged \
+            -serial NIGHTLY -print-time 30s -count 1 > ../printersim.log 2>&1 &
+          sleep 60
+
+      # TODO: Abfrage gegen dev.spooly.eu. Der Pfad und die Felder sind die der
+      # API v1 (/api/v1/prints). Wenn der Teil 2 des Vertrags steht, hier prüfen,
+      # dass der Druck Plätze mit Quelle "odometer" oder "tag" hat.
+      - name: In Spooly muss ein Druck mit Gramm stehen
+        run: |
+          for i in $(seq 1 30); do
+            n=$(curl -fsS -H "Authorization: Bearer $SPOOLY_TEST_TOKEN" "$SPOOLY_URL/api/v1/prints?limit=20" \
+              | jq '[.items[]? | select(.source == "prusa_connect")] | length') || n=0
+            [ "${n:-0}" -gt 0 ] && exit 0
+            sleep 10
+          done
+          echo "::error::Kein Druck aus Prusa Connect in Spooly"
+          exit 1
+
+      - name: Logs sichern
+        if: always()
+        uses: actions/upload-artifact@v5
+        with:
+          name: logs
+          path: |
+            server/server.log
+            printersim.log
+          if-no-files-found: ignore
+          retention-days: 7
+
+      - name: Issue öffnen
+        if: failure()
+        run: |
+          title="Nightly fehlgeschlagen"
+          body="Der nächtliche Lauf gegen Prusa Connect ${CONNECT_TAG:-unbekannt} ist fehlgeschlagen: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          offen=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
+          if [ -n "$offen" ]; then
+            gh issue comment "$offen" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi
