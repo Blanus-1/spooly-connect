@@ -21,10 +21,11 @@ jobs:
     timeout-minutes: 30
     permissions:
       contents: read
-      issues: write
+    outputs:
+      tag: ${{ steps.release.outputs.tag }}
+    # Die Geheimnisse hängen nur an den Schritten, die sie brauchen. Server und
+    # Simulator von Prusa laufen ohne sie.
     env:
-      GH_TOKEN: ${{ github.token }}
-      SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
       SPOOLY_URL: https://dev.spooly.eu
       CONNECT_ADDR: 127.0.0.1:8080
       SETUP_CODE: NGHT-0000-0001
@@ -37,14 +38,21 @@ jobs:
           go-version-file: go.mod
 
       - name: Neuestes Prusa-Connect-Release finden
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           tag=$(gh api 'repos/prusa3d/prusa-connect/releases?per_page=1' --jq '.[0].tag_name')
           echo "CONNECT_TAG=$tag" >> "$GITHUB_ENV"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Prusa Connect $tag"
-      - name: Server herunterladen
+      - name: Server herunterladen und prüfen
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           mkdir -p server && cd server
-          gh release download "$CONNECT_TAG" -R prusa3d/prusa-connect -p 'prusa_connect_amd64'
+          gh release download "$CONNECT_TAG" -R prusa3d/prusa-connect -p 'prusa_connect_amd64' -p 'SHA256SUMS'
+          sha256sum --check --ignore-missing SHA256SUMS
           chmod +x prusa_connect_amd64
           ./prusa_connect_amd64 --version
       - name: Simulator aus dem Quellcode von Prusa holen
@@ -102,6 +110,8 @@ jobs:
       # Kopplung per Code, die sich nicht automatisieren lässt.
       - name: Spooly-Token für die Kopplung ablegen
         working-directory: server
+        env:
+          SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
         run: |
           dir=$(find config/config.d/modules -type d -name data | head -1)
           test -n "$dir" || { echo "::error::Datenordner des Moduls nicht gefunden"; exit 1; }
@@ -127,6 +137,8 @@ jobs:
       # API v1 (/api/v1/prints). Wenn der Teil 2 des Vertrags steht, hier prüfen,
       # dass der Druck Plätze mit Quelle "odometer" oder "tag" hat.
       - name: In Spooly muss ein Druck mit Gramm stehen
+        env:
+          SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
         run: |
           for i in $(seq 1 30); do
             n=$(curl -fsS -H "Authorization: Bearer $SPOOLY_TEST_TOKEN" "$SPOOLY_URL/api/v1/prints?limit=20" \
@@ -148,11 +160,23 @@ jobs:
           if-no-files-found: ignore
           retention-days: 7
 
+  # Eigener Job, nur er darf Issues anlegen.
+  melden:
+    needs: ende-zu-ende
+    if: failure()
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
       - name: Issue öffnen
-        if: failure()
+        env:
+          TAG: ${{ needs.ende-zu-ende.outputs.tag }}
         run: |
           title="Nightly fehlgeschlagen"
-          body="Der nächtliche Lauf gegen Prusa Connect ${CONNECT_TAG:-unbekannt} ist fehlgeschlagen: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          body="Der nächtliche Lauf gegen Prusa Connect ${TAG:-unbekannt} ist fehlgeschlagen: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
           offen=$(gh issue list --state open --search "\"$title\" in:title" --json number --jq '.[0].number // empty')
           if [ -n "$offen" ]; then
             gh issue comment "$offen" --body "$body"

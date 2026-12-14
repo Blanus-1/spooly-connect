@@ -9,6 +9,9 @@ on:
 
 jobs:
   publish:
+    # Bewusst @v1 wie in der Anleitung von Prusa: Der Marktplatz prüft, welcher
+    # Workflow den Lauf gebaut hat. Ob er einen festen Commit statt des Tags
+    # annimmt, ist nicht belegt. In ci.yml ist der Commit fest eingetragen.
     uses: prusa3d/prusa-connect-marketplace-publish/.github/workflows/publish.yml@v1
     with:
       path: .
