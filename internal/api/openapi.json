@@ -10,7 +10,7 @@
       "get": {
         "operationId": "getStatus",
         "summary": "Pairing and printer status",
-        "description": "Returns whether the module is paired with a Spooly account, the pairing code while one is shown, the printers it reports, the number of messages waiting to be sent and the last successful contact.",
+        "description": "Returns whether the module is paired with a Spooly account, whether a pairing is waiting for its code, the printers it reports, the number of messages waiting to be sent and the last successful contact.",
         "responses": {
           "200": {
             "description": "The current status.",
@@ -30,7 +30,7 @@
       "post": {
         "operationId": "startPairing",
         "summary": "Start pairing",
-        "description": "Asks Spooly for a pairing code and waits in the background until the code is confirmed in Spooly. Does nothing while the module is paired or a code is still valid. Returns the status, which carries the code.",
+        "description": "Asks Spooly for a pairing code and waits in the background until the code is confirmed in Spooly. Does nothing while the module is paired or a code is still valid. Returns the status with the code. Only this call returns the code, because whoever confirms it in Spooly receives the data of this server.",
         "responses": {
           "200": {
             "description": "The status after the request.",
@@ -78,9 +78,9 @@
             "enum": ["unpaired", "waiting", "paired", "reconnect"],
             "description": "unpaired: not paired. waiting: a code is shown. paired: paired. reconnect: Spooly refused the stored token, pair again."
           },
-          "code": { "type": "string", "description": "The pairing code to enter in Spooly, while state is waiting." },
-          "code_url": { "type": "string", "description": "Link that opens Spooly with the code filled in." },
-          "code_until": { "type": "integer", "description": "Unix time until which the code is valid." },
+          "code": { "type": "string", "description": "The pairing code to enter in Spooly. Only in the answer of startPairing." },
+          "code_url": { "type": "string", "description": "Link that opens Spooly with the code filled in. Only in the answer of startPairing." },
+          "code_until": { "type": "integer", "description": "Unix time until which the code is valid. Only in the answer of startPairing." },
           "code_error": {
             "type": "string",
             "enum": ["denied", "expired", "failed", "unreachable"],
