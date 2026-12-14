@@ -123,6 +123,7 @@ type spuleAnsicht struct {
 	Material  string   `json:"material,omitempty"`
 	Brand     string   `json:"brand,omitempty"`
 	Color     string   `json:"color,omitempty"`
+	ColorName string   `json:"color_name,omitempty"`
 	Finish    string   `json:"finish,omitempty"`
 	Remaining *float64 `json:"remaining_g"`
 	Full      *float64 `json:"full_g"`
@@ -147,13 +148,34 @@ func (d *dienst) spulen(ctx context.Context, m Modul, _ anfrage) antwort {
 			Material:  deref(s.Material),
 			Brand:     deref(s.Manufacturer),
 			Color:     deref(s.ColorHex),
+			ColorName: deref(s.ColorName),
 			Finish:    deref(s.Finish),
 			Remaining: s.RemainingGrams,
 			Full:      s.SpoolSizeGrams,
 			Location:  deref(s.Location),
 		})
 	}
-	return jsonAntwort(http.StatusOK, map[string]any{"spools": out})
+	return jsonAntwort(http.StatusOK, map[string]any{"spools": out, "recent": d.zuletzt(ctx, m)})
+}
+
+// zuletzt sind die Spulen der letzten Drucke, neueste zuerst, höchstens drei.
+// Ohne die Drucke von Spooly bleibt die Liste leer.
+func (d *dienst) zuletzt(ctx context.Context, m Modul) []string {
+	drucke, err := gemerkt(d, "drucke", func() ([]spooly.Druck, error) { return m.Drucke(ctx, 100) })
+	out := []string{}
+	if err != nil {
+		return out
+	}
+	drucke = slices.Clone(drucke)
+	slices.SortStableFunc(drucke, func(x, y spooly.Druck) int { return strings.Compare(deref(y.FinishedAt), deref(x.FinishedAt)) })
+	for _, dr := range drucke {
+		for _, s := range dr.Spools {
+			if id := deref(s.ID); id != "" && !slices.Contains(out, id) && len(out) < 3 {
+				out = append(out, id)
+			}
+		}
+	}
+	return out
 }
 
 type spuleKurz struct {

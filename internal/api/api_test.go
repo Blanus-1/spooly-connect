@@ -441,6 +441,30 @@ func countOf(liste []string, s string) int {
 	return n
 }
 
+func TestZuletztGenutzteSpulen(t *testing.T) {
+	f := &fake{drucke: []spooly.Druck{
+		{ID: "1", FinishedAt: text("2026-12-14T08:00:00Z"), Spools: []spooly.DruckSpule{{ID: text("alt"), Title: "a"}}},
+		{ID: "2", FinishedAt: text("2026-12-14T10:00:00Z"), Spools: []spooly.DruckSpule{{ID: text("neu"), Title: "n"}, {ID: text("neu"), Title: "n"}}},
+		{ID: "3", FinishedAt: text("2026-12-14T09:00:00Z"), Spools: []spooly.DruckSpule{{ID: text("mitte"), Title: "m"}}},
+	}}
+	a := rufe(t, Serve(func() Modul { return f }), "GET", "/spulen")
+	var r struct {
+		Recent []string
+	}
+	if json.Unmarshal(a.Body, &r) != nil || len(r.Recent) != 3 || r.Recent[0] != "neu" || r.Recent[1] != "mitte" || r.Recent[2] != "alt" {
+		t.Errorf("zuletzt: %s", a.Body)
+	}
+}
+
+func TestLimitFehlerBleibtErhalten(t *testing.T) {
+	f := &fake{bestand: materials.Bestand{Spulen: []materials.Spule{{MaterialsID: "a"}}}, fehler: &spooly.APIFehler{Status: 403, Code: "FILAMENT_LIMIT_REACHED", Message: "Limit"}}
+	a := rufe(t, Serve(func() Modul { return f }), "POST", "/uebernahme", "", `{}`)
+	var p struct{ Code string }
+	if a.Status != 403 || json.Unmarshal(a.Body, &p) != nil || p.Code != "FILAMENT_LIMIT_REACHED" {
+		t.Errorf("Limit: %d %s", a.Status, a.Body)
+	}
+}
+
 func TestMaterialsUndUebernahme(t *testing.T) {
 	f := &fake{bestand: materials.Bestand{Spulen: []materials.Spule{{MaterialsID: "a", Name: "A"}, {MaterialsID: "b", Name: "B"}}}}
 	h := Serve(func() Modul { return f })

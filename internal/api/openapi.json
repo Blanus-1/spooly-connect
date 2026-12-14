@@ -128,6 +128,13 @@
                       "items": {
                         "$ref": "#/components/schemas/Spool"
                       }
+                    },
+                    "recent": {
+                      "type": "array",
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "Ids of the spools of the last prints, newest first, at most three."
                     }
                   }
                 }
@@ -566,6 +573,9 @@
           "color": {
             "type": "string",
             "description": "#RRGGBB."
+          },
+          "color_name": {
+            "type": "string"
           },
           "finish": {
             "type": "string"

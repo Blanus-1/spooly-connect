@@ -25,6 +25,7 @@ type Spule struct {
 	Material       *string  `json:"material"`
 	Finish         *string  `json:"finish"`
 	ColorHex       *string  `json:"color_hex"`
+	ColorName      *string  `json:"color_name"`
 	RemainingGrams *float64 `json:"remaining_grams"`
 	SpoolSizeGrams *float64 `json:"spool_size_grams"`
 	Location       *string  `json:"location"`
