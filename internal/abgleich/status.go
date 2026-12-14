@@ -37,10 +37,11 @@ type Status struct {
 
 // kopplung ist ein Kopplungsversuch, der gerade läuft oder gescheitert ist.
 type kopplung struct {
-	code   spooly.Geraetecode
-	bis    time.Time
-	laeuft bool
-	fehler string
+	code    spooly.Geraetecode
+	bis     time.Time
+	laeuft  bool
+	fehler  string
+	abbruch context.CancelFunc
 }
 
 // Koppeln startet die Kopplung: Es holt einen Code, den der Nutzer in Spooly
@@ -51,11 +52,11 @@ func (a *App) Koppeln(ctx context.Context) Status {
 	jetzt := a.jetzt()
 	if a.kopplung != nil && a.kopplung.laeuft && jetzt.Before(a.kopplung.bis) {
 		a.mu.Unlock()
-		return a.Status()
+		return a.status(true)
 	}
 	if a.sp.Gekoppelt() && !a.neuVerb {
 		a.mu.Unlock()
-		return a.Status()
+		return a.status(false)
 	}
 	// Platzhalter, damit zwei gleichzeitige Aufrufe nicht zwei Codes holen.
 	a.kopplung = &kopplung{laeuft: true, bis: jetzt.Add(30 * time.Second)}
@@ -68,27 +69,31 @@ func (a *App) Koppeln(ctx context.Context) Status {
 		a.logf.Printf("kopplung: %v", err)
 		a.kopplung = &kopplung{fehler: "unreachable"}
 		a.mu.Unlock()
-		return a.Status()
+		return a.status(false)
 	}
 	gueltig := time.Duration(code.ExpiresIn) * time.Second
 	if gueltig <= 0 {
 		gueltig = 10 * time.Minute
 	}
-	k := &kopplung{code: code, bis: jetzt.Add(gueltig), laeuft: true}
+	// Jeder Versuch hat seinen eigenen Kontext, damit Trennen ihn abbrechen kann.
+	kctx, abbruch := context.WithCancel(a.ctx)
+	k := &kopplung{code: code, bis: jetzt.Add(gueltig), laeuft: true, abbruch: abbruch}
 	a.kopplung = k
-	ctxHintergrund := a.ctx
 	a.mu.Unlock()
 
-	go a.warteAufKopplung(ctxHintergrund, k)
-	return a.Status()
+	go a.warteAufKopplung(kctx, k)
+	return a.status(true)
 }
 
 func (a *App) warteAufKopplung(ctx context.Context, k *kopplung) {
+	defer k.abbruch()
 	err := a.sp.Warten(ctx, k.code)
 
 	a.mu.Lock()
 	k.laeuft = false
 	switch {
+	case a.kopplung != k:
+		// Inzwischen getrennt oder neu gestartet, das Ergebnis gilt nicht mehr.
 	case err == nil:
 		a.kopplung = nil
 		a.neuVerb = false
@@ -104,7 +109,7 @@ func (a *App) warteAufKopplung(ctx context.Context, k *kopplung) {
 	}
 	a.mu.Unlock()
 
-	if err == nil {
+	if err == nil && ctx.Err() == nil {
 		a.logf.Print("kopplung: verbunden")
 		a.puffer.Wecken()
 		a.weckeAbo()
@@ -114,6 +119,15 @@ func (a *App) warteAufKopplung(ctx context.Context, k *kopplung) {
 // Trennen vergisst die Kopplung samt Token, Puffer und Merkzettel. Die Drucker
 // in Spooly bleiben, wie sie sind.
 func (a *App) Trennen() Status {
+	// Erst eine laufende Kopplung abbrechen, sonst schreibt sie die Token
+	// gleich wieder hin.
+	a.mu.Lock()
+	if a.kopplung != nil && a.kopplung.abbruch != nil {
+		a.kopplung.abbruch()
+	}
+	a.kopplung = nil
+	a.mu.Unlock()
+
 	if err := a.sp.Abmelden(); err != nil {
 		a.logf.Printf("trennen: %v", err)
 	}
@@ -122,7 +136,6 @@ func (a *App) Trennen() Status {
 	}
 
 	a.mu.Lock()
-	a.kopplung = nil
 	a.neuVerb = false
 	a.z.Cursor = ""
 	for _, g := range a.z.Geraete {
@@ -137,8 +150,15 @@ func (a *App) Trennen() Status {
 	return a.Status()
 }
 
-// Status sagt, wie es um die Kopplung und die Drucker steht.
+// Status sagt, wie es um die Kopplung und die Drucker steht. Den Code zeigt es
+// nicht: Wer ihn in Spooly bestätigt, bekommt die Daten dieses Servers. Den Code
+// gibt nur Koppeln heraus, und das darf in Connect nur, wer den Server bedienen
+// darf.
 func (a *App) Status() Status {
+	return a.status(false)
+}
+
+func (a *App) status(mitCode bool) Status {
 	gekoppelt := a.sp.Gekoppelt()
 	wartend := a.puffer.Laenge()
 
@@ -148,9 +168,11 @@ func (a *App) Status() Status {
 	switch {
 	case a.kopplung != nil && a.kopplung.laeuft:
 		st.State = "waiting"
-		st.Code = a.kopplung.code.UserCode
-		st.CodeURL = a.kopplung.code.VerificationURIComplete
-		st.CodeUntil = a.kopplung.bis.Unix()
+		if mitCode {
+			st.Code = a.kopplung.code.UserCode
+			st.CodeURL = a.kopplung.code.VerificationURIComplete
+			st.CodeUntil = a.kopplung.bis.Unix()
+		}
 	case a.neuVerb:
 		st.State = "reconnect"
 	case gekoppelt:

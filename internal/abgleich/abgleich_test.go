@@ -559,6 +559,10 @@ func TestKopplungUndTrennen(t *testing.T) {
 	if st2 := b.app.Koppeln(context.Background()); st2.Code != st.Code {
 		t.Errorf("zweiter Code: %+v", st2)
 	}
+	// Der Status verrät den Code nicht, den bekommt nur, wer koppeln darf.
+	if got := b.app.Status(); got.State != "waiting" || got.Code != "" || got.CodeURL != "" {
+		t.Errorf("Status beim Warten: %+v", got)
+	}
 
 	close(b.sp.frei)
 	warte(t, func() bool { return b.app.Status().State == "paired" })
