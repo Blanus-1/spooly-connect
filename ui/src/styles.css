@@ -1,0 +1,18 @@
+/* Das eigene Tailwind des Moduls: vier Anweisungen, nur die dritte erzeugt
+   Regeln. Erklärung in docs/styling-a-module.md von Prusa Connect. */
+@reference 'tailwindcss';
+@reference '@prusa/connect-ui/tokens.css';
+@layer utilities {
+  @tailwind utilities;
+}
+@source './';
+@source '../node_modules/@prusa/connect-ui/dist';
+
+/* Die Spulen-#ID: im hellen Connect dunkler, weil #F5822A auf Weiß nur 2,6:1
+   erreicht. Sonst nirgends Spooly-Orange, Connect behält seine Farben. */
+@utility text-spool-id {
+  color: #a8510f;
+  &:where(.dark, .dark *) {
+    color: #f5822a;
+  }
+}

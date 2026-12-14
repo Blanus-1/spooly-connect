@@ -4,6 +4,10 @@
 /release/
 /.core/
 
+# Oberfläche
+/ui/node_modules/
+/ui/dist/
+
 # Lokale Testdaten
 *.log
 /data/
