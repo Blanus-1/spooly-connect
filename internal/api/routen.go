@@ -6,9 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/url"
-	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -109,11 +107,11 @@ func deref[T any](p *T) T {
 }
 
 func (d *dienst) konto(ctx context.Context, m Modul, _ anfrage) antwort {
-	ich, err := gemerkt(d, "ich", func() (spooly.Ich, error) { return m.Ich(ctx) })
+	k, err := gemerkt(d, "konto", func() (spooly.Konto, error) { return m.Konto(ctx) })
 	if err != nil {
 		return fehler(err)
 	}
-	return jsonAntwort(http.StatusOK, map[string]string{"plan": ich.Account})
+	return jsonAntwort(http.StatusOK, k)
 }
 
 type spuleAnsicht struct {
@@ -211,67 +209,36 @@ type druckerAnsicht struct {
 	Print    *abgleich.DruckInfo `json:"print,omitempty"`
 }
 
-var zahlen = regexp.MustCompile(`\d+`)
-
-// ordnung macht aus "1-2" oder "HT1-1" die Zahlen darin, zum Sortieren.
-func ordnung(slot string) []int {
-	var z []int
-	for _, t := range zahlen.FindAllString(slot, -1) {
-		n, _ := strconv.Atoi(t)
-		z = append(z, n)
+// ansicht legt die Plätze von Spooly über die Plätze aus Connect, nach der
+// Nummer des Platzes. Ohne Autopilot in Spooly bleibt der Drucker nur lesend.
+func ansicht(g abgleich.GeraetInfo, pl spooly.Plaetze) druckerAnsicht {
+	a := druckerAnsicht{
+		DeviceID: g.ID,
+		Key:      g.Key,
+		Name:     g.Name,
+		Model:    g.Model,
+		Firmware: g.Firmware,
+		Online:   g.Online,
+		State:    g.State,
+		Measured: g.Measured,
+		Linked:   pl.Autopilot && len(pl.Slots) > 0,
+		Slots:    make([]platzAnsicht, 0, len(g.Slots)),
+		Print:    g.Print,
 	}
-	return z
-}
-
-// verknuepfen ordnet die Slots von Spooly den Plätzen aus Connect zu. Spooly
-// nennt nur den Druckernamen und eine Bezeichnung wie "1-2". Die Zuordnung gilt
-// deshalb nur, wenn der Name eindeutig ist und Spooly genauso viele Slots hat
-// wie Connect Plätze. Dann gehört der n-te Slot nach Bezeichnung zum Platz n.
-func verknuepfen(geraete []abgleich.GeraetInfo, slots []spooly.Slot) []druckerAnsicht {
-	namen := map[string]int{}
-	for _, g := range geraete {
-		namen[g.Name]++
-	}
-	out := make([]druckerAnsicht, 0, len(geraete))
-	for _, g := range geraete {
-		a := druckerAnsicht{
-			DeviceID: g.ID,
-			Key:      g.Key,
-			Name:     g.Name,
-			Model:    g.Model,
-			Firmware: g.Firmware,
-			Online:   g.Online,
-			State:    g.State,
-			Measured: g.Measured,
-			Slots:    make([]platzAnsicht, 0, len(g.Slots)),
-			Print:    g.Print,
-		}
-		var seine []spooly.Slot
-		if namen[g.Name] == 1 {
-			for _, s := range slots {
-				if s.Printer == g.Name {
-					seine = append(seine, s)
-				}
-			}
-		}
-		a.Linked = len(seine) > 0 && len(seine) == len(g.Slots)
+	for _, p := range g.Slots {
+		pa := platzAnsicht{Nr: p.Nr, Present: p.Present, Material: p.Material, Color: p.Color, NFC: p.NFC, Active: p.Active}
 		if a.Linked {
-			slices.SortStableFunc(seine, func(x, y spooly.Slot) int { return slices.Compare(ordnung(x.Slot), ordnung(y.Slot)) })
-		}
-		for i, p := range g.Slots {
-			pa := platzAnsicht{Nr: p.Nr, Present: p.Present, Material: p.Material, Color: p.Color, NFC: p.NFC, Active: p.Active}
-			if a.Linked {
-				s := seine[i]
-				pa.SlotID = deref(s.SlotID)
+			if i := slices.IndexFunc(pl.Slots, func(s spooly.Platz) bool { return s.Platz == p.Nr }); i >= 0 {
+				s := pl.Slots[i]
+				pa.SlotID = s.SlotID
 				if s.Spool != nil {
 					pa.Spool = &spuleKurz{ID: s.Spool.ID, Number: s.Spool.Number, Title: s.Spool.Title, Material: deref(s.Spool.Material), Color: deref(s.Spool.ColorHex)}
 				}
 			}
-			a.Slots = append(a.Slots, pa)
 		}
-		out = append(out, a)
+		a.Slots = append(a.Slots, pa)
 	}
-	return out
+	return a
 }
 
 // spoolyZustand sagt, ob Spooly gerade zu erreichen ist: ok, unpaired,
@@ -294,21 +261,32 @@ func spoolyZustand(st abgleich.Status, err error) string {
 	return "unreachable"
 }
 
-func (d *dienst) slotsListe(ctx context.Context, m Modul) ([]spooly.Slot, error) {
-	return gemerkt(d, "slots", func() ([]spooly.Slot, error) { return m.Slots(ctx) })
+func (d *dienst) plaetzeVon(ctx context.Context, m Modul, key string) (spooly.Plaetze, error) {
+	return gemerkt(d, "plaetze:"+key, func() (spooly.Plaetze, error) { return m.Plaetze(ctx, key) })
+}
+
+// unbekannt ist die Antwort von Spooly, wenn es den Drucker noch nicht kennt.
+func unbekannt(err error) bool {
+	var api *spooly.APIFehler
+	return errors.As(err, &api) && api.Status == http.StatusNotFound
 }
 
 func (d *dienst) plaetze(ctx context.Context, m Modul, _ anfrage) antwort {
 	st := m.Status()
-	var slots []spooly.Slot
 	var err error
-	if st.State == "paired" {
-		slots, err = d.slotsListe(ctx, m)
+	geraete := m.Geraete()
+	out := make([]druckerAnsicht, 0, len(geraete))
+	for _, g := range geraete {
+		var pl spooly.Plaetze
+		if st.State == "paired" {
+			var e error
+			if pl, e = d.plaetzeVon(ctx, m, g.Key); e != nil && !unbekannt(e) && err == nil {
+				err = e
+			}
+		}
+		out = append(out, ansicht(g, pl))
 	}
-	return jsonAntwort(http.StatusOK, map[string]any{
-		"spooly":   spoolyZustand(st, err),
-		"printers": verknuepfen(m.Geraete(), slots),
-	})
+	return jsonAntwort(http.StatusOK, map[string]any{"spooly": spoolyZustand(st, err), "printers": out})
 }
 
 func lies(req anfrage, ziel any) *antwort {
@@ -376,107 +354,87 @@ type jobAnsicht struct {
 // maxJobs ist, wie viele Drucke eine Anfrage nachschlagen darf.
 const maxJobs = 100
 
-// toleranz ist, wie weit das Ende eines Drucks in Connect und in Spooly
-// auseinanderliegen darf.
-const toleranz = 5 * time.Minute
-
 func (d *dienst) jobs(ctx context.Context, m Modul, req anfrage) antwort {
 	q, _ := url.ParseQuery(req.Query)
 	var ids []string
+	out := map[string]jobAnsicht{}
 	for _, id := range strings.Split(q.Get("ids"), ",") {
 		if id = strings.TrimSpace(id); id != "" && len(ids) < maxJobs {
 			ids = append(ids, id)
+			out[id] = jobAnsicht{State: "unknown"}
 		}
 	}
-	out := map[string]jobAnsicht{}
-	var drucke []spooly.Druck
-	var farben map[string]string
-	var verknuepft []druckerAnsicht
-	geladen := false
-	laden := func() {
-		if geladen {
-			return
-		}
-		geladen = true
-		drucke, _ = gemerkt(d, "drucke", func() ([]spooly.Druck, error) { return m.Drucke(ctx, 100) })
-		farben = map[string]string{}
-		if liste, err := d.spulenListe(ctx, m); err == nil {
-			for _, s := range liste {
-				farben[s.ID] = deref(s.ColorHex)
-			}
-		}
-		slots, _ := d.slotsListe(ctx, m)
-		verknuepft = verknuepfen(m.Geraete(), slots)
+	if len(ids) == 0 || m.Status().State != "paired" {
+		return jsonAntwort(http.StatusOK, map[string]any{"jobs": out})
 	}
+	geraete := m.Geraete()
 
+	// Der laufende Druck kommt vom Drucker, die Spule vom Platz in Spooly.
+	var fertig []string
 	for _, id := range ids {
 		info, ok := m.Job(id)
-		if !ok || m.Status().State != "paired" {
-			out[id] = jobAnsicht{State: "unknown"}
+		if !ok {
+			fertig = append(fertig, id)
 			continue
 		}
-		laden()
-		if info.Ended == 0 {
-			a := jobAnsicht{State: "running", Grams: info.Grams}
-			for _, g := range verknuepft {
-				if g.DeviceID != info.DeviceID {
-					continue
-				}
-				for _, p := range g.Slots {
-					if p.Nr == info.Slot && p.Spool != nil {
-						a.Spools = []jobSpule{{ID: p.Spool.ID, Number: p.Spool.Number, Title: p.Spool.Title, Color: p.Spool.Color, Grams: info.Grams}}
-					}
+		a := jobAnsicht{State: "running", Grams: info.Grams}
+		for _, g := range geraete {
+			if g.ID != info.DeviceID {
+				continue
+			}
+			pl, _ := d.plaetzeVon(ctx, m, g.Key)
+			for _, p := range pl.Slots {
+				if p.Platz == info.Slot && p.Spool != nil {
+					a.Spools = []jobSpule{{ID: p.Spool.ID, Number: p.Spool.Number, Title: p.Spool.Title, Color: deref(p.Spool.ColorHex), Grams: info.Grams}}
 				}
 			}
-			out[id] = a
-			continue
-		}
-		dr := passender(drucke, info)
-		if dr == nil {
-			out[id] = jobAnsicht{State: "unknown"}
-			continue
-		}
-		a := jobAnsicht{State: "estimated"}
-		if info.Measured {
-			a.State = "measured"
-		}
-		for _, s := range dr.Spools {
-			a.Grams += s.Grams
-			a.Spools = append(a.Spools, jobSpule{ID: deref(s.ID), Number: s.Number, Title: s.Title, Color: farben[deref(s.ID)], Grams: s.Grams})
-		}
-		if len(a.Spools) == 0 {
-			a = jobAnsicht{State: "open"}
 		}
 		out[id] = a
+	}
+
+	// Alles andere fragen wir je Drucker bei Spooly. Wen es nicht kennt,
+	// den lässt es weg.
+	if len(fertig) == 0 {
+		return jsonAntwort(http.StatusOK, map[string]any{"jobs": out})
+	}
+	var farben map[string]string
+	for _, g := range geraete {
+		drucke, err := m.Auftraege(ctx, g.Key, fertig)
+		if err != nil {
+			continue
+		}
+		if farben == nil {
+			farben = map[string]string{}
+			if liste, err := d.spulenListe(ctx, m); err == nil {
+				for _, s := range liste {
+					farben[s.ID] = deref(s.ColorHex)
+				}
+			}
+		}
+		for _, dr := range drucke {
+			if _, gefragt := out[dr.JobID]; gefragt {
+				out[dr.JobID] = jobAus(dr, farben)
+			}
+		}
 	}
 	return jsonAntwort(http.StatusOK, map[string]any{"jobs": out})
 }
 
-// passender sucht den Druck in Spooly, der zu einem Druck aus Connect gehört:
-// gleicher Drucker, Ende innerhalb von toleranz. Bei mehreren gewinnt der
-// nächste, bei gleichem Abstand der mit gleichem Dateinamen.
-func passender(drucke []spooly.Druck, j abgleich.JobInfo) *spooly.Druck {
-	ende := time.Unix(j.Ended, 0)
-	var beste *spooly.Druck
-	var abstand time.Duration
-	for i := range drucke {
-		dr := &drucke[i]
-		if deref(dr.Printer) != j.Printer || dr.FinishedAt == nil {
-			continue
-		}
-		t, err := time.Parse(time.RFC3339, *dr.FinishedAt)
-		if err != nil {
-			continue
-		}
-		ab := t.Sub(ende).Abs()
-		if ab > toleranz {
-			continue
-		}
-		if beste == nil || ab < abstand || (ab == abstand && strings.EqualFold(deref(dr.Name), j.File)) {
-			beste, abstand = dr, ab
-		}
+// jobAus macht aus dem Druck in Spooly, was die Spalte zeigt.
+func jobAus(dr spooly.JobDruck, farben map[string]string) jobAnsicht {
+	a := jobAnsicht{State: "estimated", Grams: dr.Grams}
+	switch {
+	case dr.Offen || len(dr.Spools) == 0:
+		return jobAnsicht{State: "open"}
+	case dr.Status == "printing" || dr.Status == "paused":
+		a.State = "running"
+	case dr.Gemessen:
+		a.State = "measured"
 	}
-	return beste
+	for _, s := range dr.Spools {
+		a.Spools = append(a.Spools, jobSpule{ID: deref(s.ID), Number: s.Number, Title: s.Title, Color: farben[deref(s.ID)], Grams: s.Grams})
+	}
+	return a
 }
 
 func (d *dienst) platzVon(m Modul) materials.Platz {

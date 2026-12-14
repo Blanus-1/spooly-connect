@@ -75,8 +75,8 @@
     "/konto": {
       "get": {
         "operationId": "getAccount",
-        "summary": "Spooly plan",
-        "description": "Returns the plan of the paired Spooly account: free, trial or pro.",
+        "summary": "Spooly account",
+        "description": "Returns the plan of the paired Spooly account (free, trial or pro) and a masked hint of its email address.",
         "responses": {
           "200": {
             "description": "OK.",
@@ -85,9 +85,14 @@
                 "schema": {
                   "type": "object",
                   "required": [
+                    "email_hint",
                     "plan"
                   ],
                   "properties": {
+                    "email_hint": {
+                      "type": "string",
+                      "description": "The email address of the account with most of the local part hidden, for example to•••••@gmail.com."
+                    },
                     "plan": {
                       "type": "string",
                       "enum": [
@@ -151,7 +156,7 @@
       "get": {
         "operationId": "listSlots",
         "summary": "Printers and their slots",
-        "description": "Returns the printers Connect knows with the slots the printer reports and, when Spooly can match them, the spool in each slot and the id to change it. spooly says whether Spooly could be reached.",
+        "description": "Returns the printers Connect knows with the slots the printer reports. For each printer Spooly says which spool sits in each slot and the id to change it, matched by the printer's key and the slot number. Without the slot autopilot in Spooly the slots are read only. spooly says whether Spooly could be reached.",
         "responses": {
           "200": {
             "description": "OK.",
@@ -299,7 +304,7 @@
       "get": {
         "operationId": "listJobs",
         "summary": "Grams of prints",
-        "description": "Looks up prints of Connect by their job id (ids, comma separated, at most 100) and says what Spooly booked for them. The state is measured (grams from the counter or the NFC tag), estimated (planned grams), running, open (no spool assigned in Spooly) or unknown (nothing found).",
+        "description": "Looks up prints of Connect by their job id (ids, comma separated, at most 100) and says what Spooly booked for them. Spooly matches by job id, unknown ids come back as unknown. The state is measured (grams from the counter or the NFC tag), estimated (planned grams), running, open (no spool assigned in Spooly) or unknown (nothing found).",
         "responses": {
           "200": {
             "description": "OK.",
@@ -657,7 +662,7 @@
           },
           "slot_id": {
             "type": "string",
-            "description": "Spooly's id of the slot, only when Spooly can match it."
+            "description": "Spooly's id of the slot, only when the slot autopilot of Spooly is on."
           },
           "spool": {
             "anyOf": [

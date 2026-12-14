@@ -33,7 +33,7 @@ func TestGeraeteZeigtPlaetzeUndDruck(t *testing.T) {
 	}
 }
 
-func TestJobLaeuftUndIstFertig(t *testing.T) {
+func TestJobKenntNurDenLaufenden(t *testing.T) {
 	b := neueApp(t, einKopf())
 	ctx := context.Background()
 
@@ -47,39 +47,13 @@ func TestJobLaeuftUndIstFertig(t *testing.T) {
 	b.app.modelle["device-1"].Dev.State["/tools/0/odometer_e"] = roh
 	b.app.modelle["device-1"].Dev.State["/state"] = json.RawMessage(`"PRINTING"`)
 	j, ok := b.app.Job("j1")
-	if !ok || j.Ended != 0 || j.Printer != "Core One" || j.DeviceID != "device-1" || j.Slot != 1 || j.Grams < 2.9 || j.Grams > 3.1 {
+	if !ok || j.DeviceID != "device-1" || j.Slot != 1 || j.Grams < 2.9 || j.Grams > 3.1 {
 		t.Fatalf("laufend: %+v, %v", j, ok)
 	}
 
 	b.host.setzeZaehler("device-1", "0", 2000)
 	b.app.jobEnde(ctx, "device-1", wire.JobSettled{JobID: "j1", Path: "/usb/box.bgcode", Started: time.Unix(1765700000, 0), Ended: time.Unix(1765706000, 0), Outcome: "finished"})
-	j, ok = b.app.Job("j1")
-	if !ok || j.Ended != 1765706000 || j.File != "box.bgcode" || !j.Measured || j.Printer != "Core One" {
-		t.Errorf("fertig: %+v, %v", j, ok)
-	}
-}
-
-func TestJobNurMitPlanIstNichtGemessen(t *testing.T) {
-	m := einKopf()
-	delete(m, "/tools/0/odometer_id")
-	delete(m, "/tools/0/odometer_e")
-	b := neueApp(t, m)
-	b.host.plan = &wire.PrintInfo{Filaments: []wire.PlanFilament{{Index: 0, FilamentG: 12.5}}}
-	b.app.jobBeginn("device-1", wire.JobStarted{JobID: "j1"})
-	b.app.jobEnde(context.Background(), "device-1", wire.JobSettled{JobID: "j1", Path: "/local/box.bgcode", Started: time.Unix(1, 0), Ended: time.Unix(100, 0), Outcome: "finished"})
-
-	j, ok := b.app.Job("j1")
-	if !ok || j.Measured {
-		t.Errorf("Planwert gilt nicht als gemessen: %+v, %v", j, ok)
-	}
-}
-
-func TestNotizenBleibenBegrenzt(t *testing.T) {
-	var l []Notiz
-	for i := range merkzahl + 10 {
-		l = merkeNotiz(l, Notiz{ID: string(rune('a' + i%26)), Ende: int64(i)})
-	}
-	if len(l) != merkzahl || l[len(l)-1].Ende != int64(merkzahl+9) {
-		t.Errorf("%d Notizen, letzte %+v", len(l), l[len(l)-1])
+	if _, ok := b.app.Job("j1"); ok {
+		t.Error("beendeter Druck wird als laufend gemeldet")
 	}
 }

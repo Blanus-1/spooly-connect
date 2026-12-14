@@ -36,9 +36,10 @@ type Modul interface {
 
 // Daten sind die Aufrufe an Spooly und an Materials.
 type Daten interface {
-	Ich(ctx context.Context) (spooly.Ich, error)
+	Konto(ctx context.Context) (spooly.Konto, error)
 	Spulen(ctx context.Context) ([]spooly.Spule, error)
-	Slots(ctx context.Context) ([]spooly.Slot, error)
+	Plaetze(ctx context.Context, key string) (spooly.Plaetze, error)
+	Auftraege(ctx context.Context, key string, ids []string) ([]spooly.JobDruck, error)
 	Drucke(ctx context.Context, anzahl int) ([]spooly.Druck, error)
 	SlotZuordnen(ctx context.Context, slotID, spuleID string, farbeOK bool) error
 	SlotLeeren(ctx context.Context, slotID string) error

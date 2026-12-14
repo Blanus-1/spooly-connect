@@ -5,15 +5,16 @@ import (
 	"net/http"
 	"net/url"
 	"strconv"
+	"strings"
 )
 
 // Die Lesewege der Oberfläche über die API v1 von Spooly. Die Strukturen
 // nehmen nur auf, was die Oberfläche braucht.
 
-// Ich ist die Antwort von GET /api/v1/me.
-type Ich struct {
-	Account string `json:"account"`
-	KeyName string `json:"key_name"`
+// Konto ist die Antwort von GET /api/v1/lan/prusa-connect/konto (Vertrag 6c).
+type Konto struct {
+	EmailHint string `json:"email_hint"`
+	Plan      string `json:"plan"`
 }
 
 // Spule ist eine Spule aus GET /api/v1/spools.
@@ -31,22 +32,43 @@ type Spule struct {
 	Location       *string  `json:"location"`
 }
 
-// SlotSpule ist die Spule in einem Slot.
-type SlotSpule struct {
-	ID       string  `json:"id"`
-	Number   *int    `json:"number"`
-	Title    string  `json:"title"`
-	Material *string `json:"material"`
-	ColorHex *string `json:"color_hex"`
+// PlatzSpule ist die Spule auf einem Platz (Vertrag 6a).
+type PlatzSpule struct {
+	ID             string   `json:"id"`
+	Number         *int     `json:"number"`
+	Title          string   `json:"title"`
+	Material       *string  `json:"material"`
+	ColorHex       *string  `json:"color_hex"`
+	RemainingGrams *float64 `json:"remaining_grams"`
 }
 
-// Slot ist ein Platz eines Druckers. SlotID gibt es nur, wenn Spooly den
-// Platz ändern lässt.
-type Slot struct {
-	Printer string     `json:"printer"`
-	Slot    string     `json:"slot"`
-	Spool   *SlotSpule `json:"spool"`
-	SlotID  *string    `json:"slot_id"`
+// Platz ist ein Platz eines Druckers. SlotID gehört zu PUT und DELETE auf
+// /api/v1/slots/{slot_id}.
+type Platz struct {
+	Platz   int         `json:"platz"`
+	SlotID  string      `json:"slot_id"`
+	Zustand string      `json:"zustand"`
+	Spool   *PlatzSpule `json:"spool"`
+	Quelle  *string     `json:"quelle"`
+}
+
+// Plaetze sind die Plätze eines Druckers. Ohne Autopilot bleibt die Liste
+// leer und die Oberfläche zeigt nur.
+type Plaetze struct {
+	PrinterID string  `json:"printer_id"`
+	Autopilot bool    `json:"autopilot"`
+	Slots     []Platz `json:"slots"`
+}
+
+// JobDruck ist der Druck in Spooly zu einem Auftrag aus Connect (Vertrag 6b).
+type JobDruck struct {
+	JobID    string       `json:"job_id"`
+	PrintID  string       `json:"print_id"`
+	Status   string       `json:"status"`
+	Grams    float64      `json:"grams"`
+	Gemessen bool         `json:"gemessen"`
+	Offen    bool         `json:"offen"`
+	Spools   []DruckSpule `json:"spools"`
 }
 
 // DruckSpule ist ein Spulenanteil eines Drucks.
@@ -73,10 +95,10 @@ const seite = 100
 // maxSeiten begrenzt, wie viele Seiten wir nachladen (2000 Spulen).
 const maxSeiten = 20
 
-// Ich liest GET /api/v1/me.
-func (c *Client) Ich(ctx context.Context) (Ich, error) {
-	var a Ich
-	err := c.do(ctx, http.MethodGet, "/api/v1/me", nil, &a)
+// Konto liest das Konto für die Einstellungsseite.
+func (c *Client) Konto(ctx context.Context) (Konto, error) {
+	var a Konto
+	err := c.do(ctx, http.MethodGet, "/api/v1/lan/prusa-connect/konto", nil, &a)
 	return a, err
 }
 
@@ -100,13 +122,25 @@ func (c *Client) Spulen(ctx context.Context) ([]Spule, error) {
 	return alle, nil
 }
 
-// Slots liest die Belegung aller Drucker.
-func (c *Client) Slots(ctx context.Context) ([]Slot, error) {
+func druckerPfad(key, was string) string {
+	return "/api/v1/lan/prusa-connect/printers/" + url.PathEscape(key) + "/" + was
+}
+
+// Plaetze liest die Plätze eines Druckers.
+func (c *Client) Plaetze(ctx context.Context, key string) (Plaetze, error) {
+	var a Plaetze
+	err := c.do(ctx, http.MethodGet, druckerPfad(key, "slots"), nil, &a)
+	return a, err
+}
+
+// Auftraege fragt, welche der Aufträge aus Connect Spooly als Druck kennt.
+// Unbekannte fehlen in der Antwort.
+func (c *Client) Auftraege(ctx context.Context, key string, ids []string) ([]JobDruck, error) {
 	var a struct {
-		Items []Slot `json:"items"`
+		Prints []JobDruck `json:"prints"`
 	}
-	err := c.do(ctx, http.MethodGet, "/api/v1/slots", nil, &a)
-	return a.Items, err
+	err := c.do(ctx, http.MethodGet, druckerPfad(key, "prints")+"?ids="+url.QueryEscape(strings.Join(ids, ",")), nil, &a)
+	return a.Prints, err
 }
 
 // Drucke liest die letzten Drucke, neueste zuerst.

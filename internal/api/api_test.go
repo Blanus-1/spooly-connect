@@ -5,8 +5,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 	"testing"
-	"time"
 
 	"github.com/blanus-1/spooly-connect/internal/abgleich"
 	"github.com/blanus-1/spooly-connect/internal/materials"
@@ -20,7 +20,9 @@ type fake struct {
 	geraete     []abgleich.GeraetInfo
 	jobs        map[string]abgleich.JobInfo
 	spulen      []spooly.Spule
-	slots       []spooly.Slot
+	plaetze     map[string]spooly.Plaetze
+	auftraege   map[string][]spooly.JobDruck
+	konto       spooly.Konto
 	drucke      []spooly.Druck
 	bestand     materials.Bestand
 	matFehl     error
@@ -55,9 +57,9 @@ func (f *fake) Job(id string) (abgleich.JobInfo, bool) {
 	return j, ok
 }
 
-func (f *fake) Ich(context.Context) (spooly.Ich, error) {
-	f.aufrufe = append(f.aufrufe, "ich")
-	return spooly.Ich{Account: "free"}, f.fehler
+func (f *fake) Konto(context.Context) (spooly.Konto, error) {
+	f.aufrufe = append(f.aufrufe, "konto")
+	return f.konto, f.fehler
 }
 
 func (f *fake) Spulen(context.Context) ([]spooly.Spule, error) {
@@ -65,9 +67,21 @@ func (f *fake) Spulen(context.Context) ([]spooly.Spule, error) {
 	return f.spulen, f.fehler
 }
 
-func (f *fake) Slots(context.Context) ([]spooly.Slot, error) {
-	f.aufrufe = append(f.aufrufe, "slots")
-	return f.slots, f.fehler
+func (f *fake) Plaetze(_ context.Context, key string) (spooly.Plaetze, error) {
+	f.aufrufe = append(f.aufrufe, "plaetze")
+	if f.fehler != nil {
+		return spooly.Plaetze{}, f.fehler
+	}
+	p, ok := f.plaetze[key]
+	if !ok {
+		return spooly.Plaetze{}, &spooly.APIFehler{Status: 404, Code: "not_found"}
+	}
+	return p, nil
+}
+
+func (f *fake) Auftraege(_ context.Context, key string, ids []string) ([]spooly.JobDruck, error) {
+	f.aufrufe = append(f.aufrufe, "auftraege:"+key+":"+strings.Join(ids, ","))
+	return f.auftraege[key], f.fehler
 }
 
 func (f *fake) Drucke(context.Context, int) ([]spooly.Druck, error) {
@@ -231,12 +245,23 @@ func zahl(n int) *int { return &n }
 func text(s string) *string { return &s }
 
 func TestKontoUndSpulenWerdenGemerkt(t *testing.T) {
-	f := &fake{spulen: []spooly.Spule{{ID: "a", Number: zahl(48), Title: "Prusament PLA Galaxy Black", Material: text("PLA"), ColorHex: text("#2B2A33")}}}
+	f := &fake{
+		konto:  spooly.Konto{EmailHint: "to•••••@gmail.com", Plan: "trial"},
+		spulen: []spooly.Spule{{ID: "a", Number: zahl(48), Title: "Prusament PLA Galaxy Black", Material: text("PLA"), ColorHex: text("#2B2A33")}},
+	}
 	h := Serve(func() Modul { return f })
 
-	var k struct{ Plan string }
-	if a := rufe(t, h, "GET", "/konto"); a.Status != 200 || json.Unmarshal(a.Body, &k) != nil || k.Plan != "free" {
-		t.Errorf("konto: %d %s", a.Status, a.Body)
+	var k struct {
+		Plan      string `json:"plan"`
+		EmailHint string `json:"email_hint"`
+	}
+	for range 2 {
+		if a := rufe(t, h, "GET", "/konto"); a.Status != 200 || json.Unmarshal(a.Body, &k) != nil || k.Plan != "trial" || k.EmailHint != "to•••••@gmail.com" {
+			t.Errorf("konto: %d %s", a.Status, a.Body)
+		}
+	}
+	if n := countOf(f.aufrufe, "konto"); n != 1 {
+		t.Errorf("Konto %d mal gefragt, erwartet einmal", n)
 	}
 	for range 3 {
 		a := rufe(t, h, "GET", "/spulen")
@@ -260,51 +285,53 @@ func geraet(name string, anzahl int) abgleich.GeraetInfo {
 	return g
 }
 
-func TestPlaetzeVerknuepfen(t *testing.T) {
+func TestPlaetzeKommenVonSpooly(t *testing.T) {
 	f := &fake{
-		geraete: []abgleich.GeraetInfo{geraet("MK4S", 3), geraet("Core One", 1)},
-		slots: []spooly.Slot{
-			{Printer: "MK4S", Slot: "1-3", SlotID: text("s3")},
-			{Printer: "MK4S", Slot: "1-1", SlotID: text("s1"), Spool: &spooly.SlotSpule{ID: "sp48", Number: zahl(48), Title: "Galaxy", ColorHex: text("#111111")}},
-			{Printer: "MK4S", Slot: "1-2", SlotID: text("s2")},
-			{Printer: "Core One", Slot: "1-1", SlotID: text("c1")},
-			{Printer: "Anderer", Slot: "1-1", SlotID: text("x")},
+		geraete: []abgleich.GeraetInfo{geraet("MK4S", 3), geraet("Core One", 2), geraet("Neu", 1), geraet("Doppel", 1)},
+		plaetze: map[string]spooly.Plaetze{
+			"key-MK4S": {Autopilot: true, Slots: []spooly.Platz{
+				{Platz: 3, SlotID: "s3", Zustand: "leer"},
+				{Platz: 1, SlotID: "s1", Zustand: "zugeordnet", Spool: &spooly.PlatzSpule{ID: "sp48", Number: zahl(48), Title: "Galaxy", Material: text("PLA"), ColorHex: text("#111111")}},
+				{Platz: 2, SlotID: "s2", Zustand: "leer"},
+			}},
+			"key-Core One": {Autopilot: false},
+
+			// "Neu" kennt Spooly noch nicht, "Doppel" trägt den Namen von MK4S.
+			"key-Doppel": {Autopilot: true, Slots: []spooly.Platz{{Platz: 1, SlotID: "d1", Zustand: "leer"}}},
 		},
 	}
+	f.geraete[3].Name = "MK4S"
 	h := Serve(func() Modul { return f })
 	a := rufe(t, h, "GET", "/plaetze")
 	var r struct {
 		Spooly   string
 		Printers []druckerAnsicht
 	}
-	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Spooly != "ok" || len(r.Printers) != 2 {
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Spooly != "ok" || len(r.Printers) != 4 {
 		t.Fatalf("plaetze: %d %s", a.Status, a.Body)
 	}
 	mk := r.Printers[0]
 	if !mk.Linked || mk.Slots[0].SlotID != "s1" || mk.Slots[1].SlotID != "s2" || mk.Slots[2].SlotID != "s3" {
-		t.Errorf("Reihenfolge nach Bezeichnung: %+v", mk.Slots)
+		t.Errorf("Plätze nach Nummer: %+v", mk.Slots)
 	}
-	if sp := mk.Slots[0].Spool; sp == nil || sp.Number == nil || *sp.Number != 48 || sp.Color != "#111111" {
-		t.Errorf("Spule im ersten Slot: %+v", mk.Slots[0].Spool)
+	if sp := mk.Slots[0].Spool; sp == nil || sp.Number == nil || *sp.Number != 48 || sp.Color != "#111111" || sp.Material != "PLA" {
+		t.Errorf("Spule im ersten Platz: %+v", mk.Slots[0].Spool)
 	}
-
-	// Anderer Zahl an Slots in Spooly: nichts raten.
-	f.geraete = []abgleich.GeraetInfo{geraet("MK4S", 5)}
-	h = Serve(func() Modul { return f })
-	a = rufe(t, h, "GET", "/plaetze")
-	_ = json.Unmarshal(a.Body, &r)
-	if r.Printers[0].Linked || r.Printers[0].Slots[0].SlotID != "" {
-		t.Errorf("trotz verschiedener Zahl verknüpft: %+v", r.Printers[0])
+	if mk.Slots[1].Spool != nil {
+		t.Errorf("leerer Platz mit Spule: %+v", mk.Slots[1])
 	}
-
-	// Zwei Drucker mit demselben Namen lassen sich nicht unterscheiden.
-	f.geraete = []abgleich.GeraetInfo{geraet("Core One", 1), geraet("Core One", 1)}
-	f.geraete[1].ID = "zweiter"
-	h = Serve(func() Modul { return f })
-	a = rufe(t, h, "GET", "/plaetze")
-	_ = json.Unmarshal(a.Body, &r)
-	if r.Printers[0].Linked || r.Printers[1].Linked {
-		t.Errorf("gleiche Namen verknüpft: %s", a.Body)
+	if co := r.Printers[1]; co.Linked || co.Slots[0].SlotID != "" || co.Slots[1].Spool != nil {
+		t.Errorf("ohne Autopilot nur lesend: %+v", co)
+	}
+	if neu := r.Printers[2]; neu.Linked || neu.Slots[0].SlotID != "" {
+		t.Errorf("unbekannter Drucker: %+v", neu)
+	}
+	// Gleiche Namen stören nicht mehr, die Zuordnung läuft über den Schlüssel.
+	if dop := r.Printers[3]; !dop.Linked || dop.Slots[0].SlotID != "d1" {
+		t.Errorf("gleicher Name: %+v", dop)
+	}
+	if n := countOf(f.aufrufe, "plaetze"); n != 4 {
+		t.Errorf("Spooly %d mal nach Plätzen gefragt, erwartet 4", n)
 	}
 }
 
@@ -336,7 +363,7 @@ func TestPlaetzeOhneKopplungOderBeiFehler(t *testing.T) {
 }
 
 func TestSetzenReichtFehlerWeiterUndLeertDenSpeicher(t *testing.T) {
-	f := &fake{slots: []spooly.Slot{{Printer: "MK4S", Slot: "1-1", SlotID: text("s1")}}, geraete: []abgleich.GeraetInfo{geraet("MK4S", 1)}}
+	f := &fake{plaetze: map[string]spooly.Plaetze{"key-MK4S": {Autopilot: true, Slots: []spooly.Platz{{Platz: 1, SlotID: "s1"}}}}, geraete: []abgleich.GeraetInfo{geraet("MK4S", 1)}}
 	h := Serve(func() Modul { return f })
 	rufe(t, h, "GET", "/plaetze")
 	rufe(t, h, "GET", "/plaetze")
@@ -344,8 +371,8 @@ func TestSetzenReichtFehlerWeiterUndLeertDenSpeicher(t *testing.T) {
 		t.Fatalf("setzen: %d %s", a.Status, a.Body)
 	}
 	rufe(t, h, "GET", "/plaetze")
-	if n := countOf(f.aufrufe, "slots"); n != 2 {
-		t.Errorf("Slots %d mal gelesen, erwartet 2 (vorher, nach dem Ändern)", n)
+	if n := countOf(f.aufrufe, "plaetze"); n != 2 {
+		t.Errorf("Plätze %d mal gelesen, erwartet 2 (vorher, nach dem Ändern)", n)
 	}
 
 	f.fehler = &spooly.APIFehler{Status: 409, Code: "andere_farbe", Message: "Der Drucker meldet Rot."}
@@ -380,32 +407,28 @@ func TestSetzenReichtFehlerWeiterUndLeertDenSpeicher(t *testing.T) {
 }
 
 func TestJobs(t *testing.T) {
-	ende := time.Date(2026, 12, 14, 10, 0, 0, 0, time.UTC)
-	iso := func(d time.Duration) *string { return text(ende.Add(d).Format(time.RFC3339)) }
 	f := &fake{
-		geraete: []abgleich.GeraetInfo{geraet("Core One", 1)},
-		slots:   []spooly.Slot{{Printer: "Core One", Slot: "1-1", SlotID: text("s1"), Spool: &spooly.SlotSpule{ID: "sp48", Number: zahl(48), Title: "Galaxy"}}},
-		spulen:  []spooly.Spule{{ID: "sp48", Number: zahl(48), Title: "Galaxy", ColorHex: text("#2B2A33")}},
-		jobs: map[string]abgleich.JobInfo{
-			"gemessen": {DeviceID: "id-Core One", Printer: "Core One", File: "a.bgcode", Ended: ende.Unix(), Measured: true},
-			"geplant":  {DeviceID: "id-Core One", Printer: "Core One", File: "b.bgcode", Ended: ende.Add(time.Hour).Unix()},
-			"offen":    {DeviceID: "id-Core One", Printer: "Core One", File: "c.bgcode", Ended: ende.Add(2 * time.Hour).Unix()},
-			"fremd":    {DeviceID: "id-Core One", Printer: "Core One", File: "d.bgcode", Ended: ende.Add(3 * time.Hour).Unix()},
-			"laeuft":   {DeviceID: "id-Core One", Printer: "Core One", File: "e.bgcode", Grams: 4.1, Slot: 1},
+		geraete: []abgleich.GeraetInfo{geraet("Core One", 1), geraet("MK4S", 1)},
+		plaetze: map[string]spooly.Plaetze{
+			"key-Core One": {Autopilot: true, Slots: []spooly.Platz{{Platz: 1, SlotID: "s1", Spool: &spooly.PlatzSpule{ID: "sp48", Number: zahl(48), Title: "Galaxy", ColorHex: text("#2B2A33")}}}},
 		},
-		drucke: []spooly.Druck{
-			{ID: "1", Printer: text("Core One"), FinishedAt: iso(30 * time.Second), Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 9.8}}},
-			{ID: "2", Printer: text("Core One"), FinishedAt: iso(time.Hour + time.Minute), Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 15}}},
-			{ID: "3", Printer: text("Core One"), FinishedAt: iso(2 * time.Hour)},
-			{ID: "4", Printer: text("Anderer"), FinishedAt: iso(3 * time.Hour), Spools: []spooly.DruckSpule{{Title: "x", Grams: 1}}},
+		spulen: []spooly.Spule{{ID: "sp48", Number: zahl(48), Title: "Galaxy", ColorHex: text("#2B2A33")}},
+		jobs:   map[string]abgleich.JobInfo{"laeuft": {DeviceID: "id-Core One", Grams: 4.1, Slot: 1}},
+		auftraege: map[string][]spooly.JobDruck{
+			"key-Core One": {
+				{JobID: "gemessen", PrintID: "p1", Status: "success", Grams: 9.8, Gemessen: true, Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 9.8}}},
+				{JobID: "geplant", PrintID: "p2", Status: "success", Grams: 15, Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 15}}},
+				{JobID: "offen", PrintID: "p3", Status: "success", Offen: true},
+				{JobID: "nichtgefragt", PrintID: "p4", Status: "success", Grams: 1, Spools: []spooly.DruckSpule{{Title: "x", Grams: 1}}},
+			},
 		},
 	}
 	h := Serve(func() Modul { return f })
-	a := rufe(t, h, "GET", "/jobs", "ids=gemessen,geplant,offen,fremd,laeuft,unbekannt")
+	a := rufe(t, h, "GET", "/jobs", "ids=gemessen,geplant,offen,laeuft,unbekannt")
 	var r struct {
 		Jobs map[string]jobAnsicht
 	}
-	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil {
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || len(r.Jobs) != 5 {
 		t.Fatalf("jobs: %d %s", a.Status, a.Body)
 	}
 	if j := r.Jobs["gemessen"]; j.State != "measured" || j.Grams != 9.8 || len(j.Spools) != 1 || j.Spools[0].Color != "#2B2A33" {
@@ -417,17 +440,25 @@ func TestJobs(t *testing.T) {
 	if j := r.Jobs["offen"]; j.State != "open" || len(j.Spools) != 0 {
 		t.Errorf("offen: %+v", j)
 	}
-	if j := r.Jobs["fremd"]; j.State != "unknown" {
-		t.Errorf("anderer Drucker darf nicht passen: %+v", j)
-	}
 	if j := r.Jobs["unbekannt"]; j.State != "unknown" {
 		t.Errorf("unbekannt: %+v", j)
 	}
 	if j := r.Jobs["laeuft"]; j.State != "running" || j.Grams != 4.1 || len(j.Spools) != 1 || j.Spools[0].Number == nil || *j.Spools[0].Number != 48 {
 		t.Errorf("läuft: %+v", j)
 	}
-	if n := countOf(f.aufrufe, "drucke"); n != 1 {
-		t.Errorf("Drucke %d mal gelesen", n)
+	// Jeder Drucker wird gefragt, aber nur nach dem, was nicht läuft.
+	if countOf(f.aufrufe, "auftraege:key-Core One:gemessen,geplant,offen,unbekannt") != 1 || countOf(f.aufrufe, "auftraege:key-MK4S:gemessen,geplant,offen,unbekannt") != 1 {
+		t.Errorf("Anfragen: %v", f.aufrufe)
+	}
+
+	// Ohne Kopplung und bei Fehlern bleibt alles unbekannt.
+	f.state = "unpaired"
+	if a := rufe(t, h, "GET", "/jobs", "ids=gemessen"); json.Unmarshal(a.Body, &r) != nil || r.Jobs["gemessen"].State != "unknown" {
+		t.Errorf("ungekoppelt: %s", a.Body)
+	}
+	g := &fake{geraete: f.geraete, fehler: errors.New("netz")}
+	if a := rufe(t, Serve(func() Modul { return g }), "GET", "/jobs", "ids=gemessen"); a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Jobs["gemessen"].State != "unknown" {
+		t.Errorf("Fehler: %d %s", a.Status, a.Body)
 	}
 }
 

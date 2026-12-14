@@ -62,27 +62,38 @@ func TestSpulenLiestAlleSeiten(t *testing.T) {
 	}
 }
 
-func TestSlotsDruckeUndIch(t *testing.T) {
+func TestPlaetzeAuftraegeDruckeUndKonto(t *testing.T) {
 	c, gesehen := datenServer(t, map[string][]string{
-		"/api/v1/slots":  {`{"items":[{"printer":"Core One","slot":"1-1","spool":{"id":"a","number":48,"title":"Galaxy","color_hex":"#2B2A33"},"slot_id":"sl1"},{"printer":"Core One","slot":"1-2","spool":null,"slot_id":null}]}`},
+		"/api/v1/lan/prusa-connect/printers/k1/slots": {`{"printer_id":"lan_1","autopilot":true,"slots":[{"platz":1,"slot_id":"sl1","zustand":"zugeordnet","spool":{"id":"a","number":48,"title":"Galaxy","material":"PLA","color_hex":"#2B2A33","remaining_grams":612.5},"quelle":"nfc"},{"platz":2,"slot_id":"sl2","zustand":"leer","spool":null,"quelle":null}]}`},
+
+		"/api/v1/lan/prusa-connect/printers/k1/prints": {`{"prints":[{"job_id":"j1","print_id":"p1","status":"success","grams":14.4,"gemessen":true,"offen":false,"spools":[{"id":"a","number":48,"title":"Galaxy","grams":9.8}]}]}`},
+
+		"/api/v1/lan/prusa-connect/konto": {`{"email_hint":"to•••••@gmail.com","plan":"pro"}`},
+
 		"/api/v1/prints": {`{"items":[{"id":"p1","name":"a.bgcode","status":"success","finished_at":"2026-12-14T10:00:00Z","printer":"Core One","spools":[{"id":"a","number":48,"title":"Galaxy","grams":9.8}]}]}`},
-		"/api/v1/me":     {`{"account":"pro","key_name":"Prusa Connect"}`},
 	})
 	ctx := context.Background()
-	slots, err := c.Slots(ctx)
-	if err != nil || len(slots) != 2 || slots[0].Spool == nil || *slots[0].Spool.Number != 48 || slots[1].SlotID != nil {
-		t.Fatalf("Slots: %+v, %v", slots, err)
+	pl, err := c.Plaetze(ctx, "k1")
+	if err != nil || !pl.Autopilot || len(pl.Slots) != 2 || pl.Slots[0].Spool == nil || *pl.Slots[0].Spool.Number != 48 || pl.Slots[1].Spool != nil || pl.Slots[1].SlotID != "sl2" {
+		t.Fatalf("Plaetze: %+v, %v", pl, err)
+	}
+	jobs, err := c.Auftraege(ctx, "k1", []string{"j1", "j2"})
+	if err != nil || len(jobs) != 1 || !jobs[0].Gemessen || jobs[0].Spools[0].Grams != 9.8 {
+		t.Fatalf("Auftraege: %+v, %v", jobs, err)
+	}
+	if q := (*gesehen)[1].query; q != "ids=j1%2Cj2" {
+		t.Errorf("Auftraege fragt mit %q", q)
 	}
 	drucke, err := c.Drucke(ctx, 50)
 	if err != nil || len(drucke) != 1 || drucke[0].Spools[0].Grams != 9.8 {
 		t.Fatalf("Drucke: %+v, %v", drucke, err)
 	}
-	ich, err := c.Ich(ctx)
-	if err != nil || ich.Account != "pro" {
-		t.Fatalf("Ich: %+v, %v", ich, err)
+	konto, err := c.Konto(ctx)
+	if err != nil || konto.Plan != "pro" || konto.EmailHint != "to•••••@gmail.com" {
+		t.Fatalf("Konto: %+v, %v", konto, err)
 	}
-	if (*gesehen)[1].query != "limit=50" {
-		t.Errorf("Drucke fragt mit %q", (*gesehen)[1].query)
+	if (*gesehen)[2].query != "limit=50" {
+		t.Errorf("Drucke fragt mit %q", (*gesehen)[2].query)
 	}
 }
 
