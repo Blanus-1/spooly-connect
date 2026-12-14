@@ -55,6 +55,9 @@ func (c *Client) Warten(ctx context.Context, code Geraetecode) error {
 
 		status, body, err := c.formular(ctx, "/api/oauth/token", felder)
 		if err != nil {
+			if cerr := ctx.Err(); cerr != nil {
+				return cerr
+			}
 			// Netz weg: weiter versuchen, bis der Code abläuft.
 			continue
 		}
