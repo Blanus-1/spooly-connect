@@ -130,11 +130,12 @@ func (a *App) behandle(id string, err error) spooly.Klasse {
 	return k
 }
 
-// ergebnis übersetzt den Fehler in eine Antwort für den Puffer. Bei 409 wird
-// nichts gepuffert, bei 413 und 422 nimmt Spooly die Meldung nie an.
+// ergebnis übersetzt den Fehler in eine Antwort für den Puffer. Bei 413 und
+// 422 nimmt Spooly die Meldung nie an. Alles andere, auch 409 (der Drucker
+// zieht von allein um, sobald die Cloud ihn offline führt), wird später mit
+// wachsender Pause noch einmal versucht.
 func (a *App) ergebnis(id string, err error) puffer.Ergebnis {
-	switch a.behandle(id, err) {
-	case spooly.KlasseVerwerfen, spooly.KlasseCloudAktiv:
+	if a.behandle(id, err) == spooly.KlasseVerwerfen {
 		return puffer.Verwerfen
 	}
 	return puffer.Wiederholen

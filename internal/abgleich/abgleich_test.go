@@ -88,6 +88,8 @@ type fakeSpooly struct {
 	standFehl   []error
 	status      string
 	frei        chan struct{}
+	codeBlock   bool
+	codeDa      chan struct{}
 }
 
 func (s *fakeSpooly) Gekoppelt() bool {
@@ -103,7 +105,12 @@ func (s *fakeSpooly) Abmelden() error {
 	return nil
 }
 
-func (s *fakeSpooly) CodeHolen(context.Context) (spooly.Geraetecode, error) {
+func (s *fakeSpooly) CodeHolen(ctx context.Context) (spooly.Geraetecode, error) {
+	if s.codeBlock {
+		s.codeDa <- struct{}{}
+		<-ctx.Done()
+		return spooly.Geraetecode{}, ctx.Err()
+	}
 	return spooly.Geraetecode{DeviceCode: "dc", UserCode: "ABCD-EFGH", VerificationURIComplete: "https://spooly.eu/koppeln?code=ABCD-EFGH", ExpiresIn: 600, Interval: 5}, nil
 }
 
@@ -435,9 +442,9 @@ func TestSendeFehlerwege(t *testing.T) {
 		t.Errorf("Anmeldungen nach 404: %d", len(b.sp.anmeldungen))
 	}
 
-	// 409: Hinweistext merken, nicht puffern.
+	// 409: Hinweistext merken, die Meldung bleibt für später liegen.
 	b.sp.standFehl = []error{fehler(409, "cloud_active", "Dieser Drucker hängt noch an der Prusa-Cloud")}
-	if r := b.app.sende(context.Background(), m); r != puffer.Verwerfen {
+	if r := b.app.sende(context.Background(), m); r != puffer.Wiederholen {
 		t.Errorf("409: %v", r)
 	}
 	st := b.app.Status()
@@ -623,5 +630,25 @@ func TestAufraeumenUmzugUnterNeuerID(t *testing.T) {
 	b.app.aufraeumen(context.Background(), []string{"device-1"}, map[string]bool{alt.Serial: true})
 	if len(b.sp.entfernt) != 0 || b.app.z.Geraete["device-1"] != nil {
 		t.Errorf("entfernt %v, Gerät %v", b.sp.entfernt, b.app.z.Geraete["device-1"])
+	}
+}
+
+func TestTrennenWaehrendDerCodeGeholtWird(t *testing.T) {
+	b := neueApp(t, einKopf())
+	b.sp.gekoppelt = false
+	b.sp.codeBlock = true
+	b.sp.codeDa = make(chan struct{}, 1)
+
+	fertig := make(chan Status, 1)
+	go func() { fertig <- b.app.Koppeln(context.Background()) }()
+	<-b.sp.codeDa
+	b.app.Trennen()
+
+	st := <-fertig
+	if st.State != "unpaired" || st.Code != "" {
+		t.Errorf("Status: %+v", st)
+	}
+	if b.app.kopplung != nil || b.sp.gekoppelt {
+		t.Errorf("Kopplung nach Trennen: %+v", b.app.kopplung)
 	}
 }

@@ -59,24 +59,37 @@ func (a *App) Koppeln(ctx context.Context) Status {
 		return a.status(false)
 	}
 	// Platzhalter, damit zwei gleichzeitige Aufrufe nicht zwei Codes holen.
-	a.kopplung = &kopplung{laeuft: true, bis: jetzt.Add(30 * time.Second)}
+	// Er trägt schon den Kontext, damit Trennen auch das Holen des Codes
+	// abbrechen kann. Jeder Versuch hat seinen eigenen.
+	kctx, abbruch := context.WithCancel(a.ctx)
+	platz := &kopplung{laeuft: true, bis: jetzt.Add(30 * time.Second), abbruch: abbruch}
+	a.kopplung = platz
 	a.mu.Unlock()
 
-	code, err := a.sp.CodeHolen(ctx)
+	// Bricht die Anfrage ab, bricht auch der Versuch ab. Danach nicht mehr:
+	// Das Warten läuft weiter, wenn die Antwort an den Browser raus ist.
+	stopp := context.AfterFunc(ctx, abbruch)
+	code, err := a.sp.CodeHolen(kctx)
+	stopp()
 
 	a.mu.Lock()
+	if a.kopplung != platz {
+		// Inzwischen getrennt: nichts mehr eintragen.
+		a.mu.Unlock()
+		abbruch()
+		return a.status(false)
+	}
 	if err != nil {
 		a.logf.Printf("kopplung: %v", err)
 		a.kopplung = &kopplung{fehler: "unreachable"}
 		a.mu.Unlock()
+		abbruch()
 		return a.status(false)
 	}
 	gueltig := time.Duration(code.ExpiresIn) * time.Second
 	if gueltig <= 0 {
 		gueltig = 10 * time.Minute
 	}
-	// Jeder Versuch hat seinen eigenen Kontext, damit Trennen ihn abbrechen kann.
-	kctx, abbruch := context.WithCancel(a.ctx)
 	k := &kopplung{code: code, bis: jetzt.Add(gueltig), laeuft: true, abbruch: abbruch}
 	a.kopplung = k
 	a.mu.Unlock()
