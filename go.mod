@@ -1,3 +1,3 @@
-module github.com/Blanus-1/spooly-connect
+module github.com/blanus-1/spooly-connect
 
 go 1.26.11

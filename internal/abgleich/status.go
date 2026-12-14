@@ -7,7 +7,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
 )
 
 // DruckerStatus ist ein Drucker in der Statusantwort.

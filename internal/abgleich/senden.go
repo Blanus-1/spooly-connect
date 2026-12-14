@@ -7,9 +7,9 @@ import (
 	"errors"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/puffer"
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
-	"github.com/Blanus-1/spooly-connect/internal/verbrauch"
+	"github.com/blanus-1/spooly-connect/internal/puffer"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/verbrauch"
 )
 
 // anmelden meldet einen Drucker bei Spooly an (2a).

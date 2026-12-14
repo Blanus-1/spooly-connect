@@ -10,9 +10,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/puffer"
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/puffer"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 // fakeHost ist Connect im Speicher.

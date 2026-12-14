@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 func TestPruefeURL(t *testing.T) {

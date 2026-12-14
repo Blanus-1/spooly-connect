@@ -3,9 +3,9 @@ package abgleich
 import (
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
-	"github.com/Blanus-1/spooly-connect/internal/verbrauch"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/verbrauch"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 // Geraet ist, was wir über einen Drucker über Neustarts hinweg wissen.

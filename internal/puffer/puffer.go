@@ -11,7 +11,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/datei"
+	"github.com/blanus-1/spooly-connect/internal/datei"
 )
 
 // Ergebnis sagt dem Puffer, was mit einer Meldung passiert ist.

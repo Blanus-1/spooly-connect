@@ -8,8 +8,8 @@ import (
 	"encoding/json"
 	"net/http"
 
-	"github.com/Blanus-1/spooly-connect/internal/abgleich"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/abgleich"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 //go:embed openapi.json

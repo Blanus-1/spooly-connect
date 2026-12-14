@@ -7,9 +7,9 @@ import (
 	"slices"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
-	"github.com/Blanus-1/spooly-connect/internal/verbrauch"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/verbrauch"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 func (a *App) nachholenAlle(ctx context.Context) {

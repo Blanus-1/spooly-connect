@@ -5,8 +5,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Blanus-1/spooly-connect/internal/verbrauch"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/verbrauch"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 func TestSchluessel(t *testing.T) {

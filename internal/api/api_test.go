@@ -6,8 +6,8 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/Blanus-1/spooly-connect/internal/abgleich"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/abgleich"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 type fake struct {
@@ -101,8 +101,12 @@ func TestKaputteAnfrage(t *testing.T) {
 }
 
 func TestOpenAPIBeschreibtJedeRoute(t *testing.T) {
-	var version struct{ OpenAPI string `json:"openapi"` }
-	var doc struct{ Paths map[string]map[string]map[string]any `json:"paths"` }
+	var version struct {
+		OpenAPI string `json:"openapi"`
+	}
+	var doc struct {
+		Paths map[string]map[string]map[string]any `json:"paths"`
+	}
 	if err := json.Unmarshal(OpenAPI(), &version); err != nil || version.OpenAPI != "3.1.0" {
 		t.Fatalf("openapi = %q, %v", version.OpenAPI, err)
 	}

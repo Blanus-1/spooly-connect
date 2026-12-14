@@ -18,11 +18,11 @@ import (
 	"sync/atomic"
 	"syscall"
 
-	"github.com/Blanus-1/spooly-connect/internal/abgleich"
-	"github.com/Blanus-1/spooly-connect/internal/api"
-	"github.com/Blanus-1/spooly-connect/internal/puffer"
-	"github.com/Blanus-1/spooly-connect/internal/spooly"
-	"github.com/Blanus-1/spooly-connect/internal/wire"
+	"github.com/blanus-1/spooly-connect/internal/abgleich"
+	"github.com/blanus-1/spooly-connect/internal/api"
+	"github.com/blanus-1/spooly-connect/internal/puffer"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
+	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
 // version muss mit module.yaml übereinstimmen, die CI prüft das.
