@@ -1,0 +1,151 @@
+// Command spooly-connect ist die Erweiterung "Spooly" für Prusa Connect Local.
+// Connect startet sie als eigenen Prozess und spricht über stdin und stdout mit
+// ihr. Die Datei liegt im Wurzelordner, weil der Builder von Prusa dort
+// "go build ." aufruft.
+package main
+
+import (
+	"bytes"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log"
+	"net/url"
+	"os"
+	"os/signal"
+	"path/filepath"
+	"sync/atomic"
+	"syscall"
+
+	"github.com/Blanus-1/spooly-connect/internal/abgleich"
+	"github.com/Blanus-1/spooly-connect/internal/api"
+	"github.com/Blanus-1/spooly-connect/internal/puffer"
+	"github.com/Blanus-1/spooly-connect/internal/spooly"
+	"github.com/Blanus-1/spooly-connect/internal/wire"
+)
+
+// version muss mit module.yaml übereinstimmen, die CI prüft das.
+const version = "0.1.0"
+
+const (
+	modulName  = "spooly-connect"
+	vertrag    = "1.1.0"
+	standardAn = "https://spooly.eu"
+)
+
+func main() {
+	logf := log.New(os.Stderr, modulName+": ", 0)
+	if err := run(logf); err != nil {
+		logf.Print(err)
+		os.Exit(1)
+	}
+}
+
+func run(logf *log.Logger) error {
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
+	if _, err := os.Stdout.WriteString(wire.Mine().Line()); err != nil {
+		return err
+	}
+	conn := wire.NewConn(os.Stdin, os.Stdout, logf)
+	m := &modul{ctx: ctx, conn: conn, logf: logf}
+	conn.Handle(wire.MethodInfo, m.info)
+	conn.Handle(wire.MethodConfigure, m.konfigurieren)
+	conn.Handle(wire.MethodShutdown, func(context.Context, json.RawMessage) (any, error) { return nil, nil })
+	conn.Handle(wire.MethodServe, api.Serve(m.aktuell))
+	return conn.Serve(ctx)
+}
+
+type modul struct {
+	ctx  context.Context
+	conn *wire.Conn
+	logf *log.Logger
+	app  atomic.Pointer[abgleich.App]
+}
+
+func (m *modul) info(context.Context, json.RawMessage) (any, error) {
+	return wire.Info{
+		Name:     modulName,
+		Version:  version,
+		Contract: vertrag,
+		Serves:   []string{wire.MethodConfigure, wire.MethodServe},
+		OpenAPI:  api.OpenAPI(),
+	}, nil
+}
+
+func (m *modul) aktuell() api.Modul {
+	if a := m.app.Load(); a != nil {
+		return a
+	}
+	return nil
+}
+
+// einstellungen sind die Optionen aus module.yaml.
+type einstellungen struct {
+	SpoolyURL string `json:"spooly_url"`
+}
+
+// konfigurieren nimmt die Einstellungen und den Datenordner entgegen und
+// startet den Abgleich.
+func (m *modul) konfigurieren(_ context.Context, params json.RawMessage) (any, error) {
+	if m.app.Load() != nil {
+		return nil, errors.New("schon konfiguriert")
+	}
+	var s wire.Settings
+	if err := json.Unmarshal(params, &s); err != nil {
+		return nil, &wire.RPCError{Code: wire.CodeInvalidParams, Message: "Einstellungen nicht lesbar"}
+	}
+
+	e := einstellungen{SpoolyURL: standardAn}
+	if len(s.Config) > 0 {
+		dec := json.NewDecoder(bytes.NewReader(s.Config))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&e); err != nil {
+			return nil, &wire.RPCError{Code: wire.CodeInvalidParams, Message: "unbekannte Einstellung: " + err.Error()}
+		}
+	}
+	basis, err := pruefeURL(e.SpoolyURL)
+	if err != nil {
+		return nil, &wire.RPCError{Code: wire.CodeInvalidParams, Message: err.Error()}
+	}
+	if s.Grants == nil || s.Grants.Data == "" {
+		return nil, &wire.RPCError{Code: wire.CodeInvalidParams, Message: "kein Datenordner zugeteilt"}
+	}
+	daten := filepath.Clean(s.Grants.Data)
+	if err := os.MkdirAll(daten, 0o700); err != nil {
+		return nil, err
+	}
+
+	puf := puffer.Oeffnen(filepath.Join(daten, "puffer.json"), puffer.StandardMax, m.logf)
+	app := abgleich.New(abgleich.Config{
+		Host:        wire.NewHost(m.conn),
+		Spooly:      spooly.NewClient(basis, daten, version),
+		Puffer:      puf,
+		Datenordner: daten,
+		SpoolyURL:   basis,
+		Log:         m.logf,
+	})
+	m.app.Store(app)
+	app.Start(m.ctx)
+	m.logf.Printf("läuft, Spooly unter %s", basis)
+	return nil, nil
+}
+
+// pruefeURL lässt nur zu, was module.yaml unter egress angibt: spooly.eu und
+// dev.spooly.eu über HTTPS.
+func pruefeURL(s string) (string, error) {
+	u, err := url.Parse(s)
+	if err != nil {
+		return "", fmt.Errorf("spooly_url unlesbar: %w", err)
+	}
+	if u.Scheme != "https" || u.User != nil || (u.Port() != "" && u.Port() != "443") || (u.Path != "" && u.Path != "/") || u.RawQuery != "" {
+		return "", errors.New("spooly_url muss eine https-Adresse ohne Pfad sein")
+	}
+	switch u.Hostname() {
+	case "spooly.eu", "dev.spooly.eu":
+		return "https://" + u.Hostname(), nil
+	}
+	return "", errors.New("spooly_url darf nur spooly.eu oder dev.spooly.eu sein")
+}
