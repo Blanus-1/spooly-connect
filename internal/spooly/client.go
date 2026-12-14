@@ -73,8 +73,15 @@ func (c *Client) Gekoppelt() bool {
 	return c.tokens.Access != ""
 }
 
-// Abmelden vergisst die Token.
+// Abmelden vergisst die Token. Ein Erneuern, das gerade läuft, wird vorher
+// abgewartet, damit es die Token nicht wieder hinschreibt.
 func (c *Client) Abmelden() error {
+	c.rmu.Lock()
+	defer c.rmu.Unlock()
+	return c.vergessen()
+}
+
+func (c *Client) vergessen() error {
 	c.mu.Lock()
 	c.tokens = Tokens{}
 	c.mu.Unlock()
@@ -221,7 +228,7 @@ func (c *Client) erneuern(ctx context.Context, alt string) error {
 	if status != http.StatusOK {
 		fehler := oauthFehler(status, body)
 		if status == http.StatusBadRequest && fehler.Code == "invalid_grant" {
-			_ = c.Abmelden()
+			_ = c.vergessen()
 			return ErrNeuVerbinden
 		}
 		return fehler
