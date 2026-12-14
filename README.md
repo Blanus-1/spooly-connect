@@ -69,7 +69,8 @@ Only after pairing, and only to `spooly.eu` (`dev.spooly.eu` if you set
 - per tool or MMU slot: material, color, the NFC tag id and weights of the
   spool if the printer reads one
 - per finished print: file name, start and end, outcome, grams per slot
-- only when you take spools over from Materials: name, color, grams left,
+- only when you open the takeover from Materials (the preview already goes to
+  Spooly): name, color, grams left,
   location, note and NFC tag of those spools, and in which slot they sit
 - when you pick a spool for a slot: which spool and which slot
 

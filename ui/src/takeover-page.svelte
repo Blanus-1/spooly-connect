@@ -118,6 +118,7 @@
     try {
       result = await daten.routes.takeover({ dry_run: false, only_fitting: onlyFitting, ids });
       step = 'done';
+      host.store.set('takeover-done', '1');
       void daten.spools.load();
       void daten.placement.load();
     } catch (thrown) {

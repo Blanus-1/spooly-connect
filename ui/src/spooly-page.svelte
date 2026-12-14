@@ -18,7 +18,7 @@
     Skeleton,
   } from '@prusa/connect-ui/primitives';
 
-  import type { Spool, Takeover } from './api';
+  import type { Spool } from './api';
   import { heldDaten } from './daten.svelte';
   import { isLow, matches } from './format';
   import { heldHost } from './host';
@@ -33,7 +33,6 @@
   const daten = heldDaten();
 
   let query = $state('');
-  let preview = $state.raw<Takeover | undefined>(undefined);
 
   $effect(() => daten.status.poll(15_000));
   $effect(() => daten.placement.poll(15_000));
@@ -44,22 +43,15 @@
   const paired = $derived(daten.status.value?.state === 'paired');
   const spools = $derived(daten.spools.value?.spools ?? []);
 
-  // Gibt es Materials und etwas darin, das Spooly nicht kennt, zeigen wir den Hinweis.
+  // Gibt es Materials mit Spulen darin, zeigen wir den Hinweis. Dafür liest
+  // nur der Prozess hier, an Spooly geht nichts, bevor jemand die Übernahme
+  // öffnet. Nach einer Übernahme merkt sich die Seite das und schweigt.
   $effect(() => {
     if (!paired) return;
-    const stop = new AbortController();
-    void daten.routes
-      .materials(stop.signal)
-      .then((stock) =>
-        stock.available && stock.spools.length > 0
-          ? daten.routes.takeover({ dry_run: true, only_fitting: false })
-          : undefined,
-      )
-      .then((result) => (preview = result))
-      .catch(() => undefined);
-
-    return () => stop.abort();
+    void daten.materials.load();
   });
+  const inMaterials = $derived(daten.materials.value?.available ? daten.materials.value.spools.length : 0);
+  const offer = $derived(inMaterials > 0 && host.store.get('takeover-done') === undefined);
 
   // In welchem Drucker eine Spule steckt.
   const stuck = $derived.by(() => {
@@ -110,10 +102,10 @@
     </Alert>
   {/if}
 
-  {#if preview && preview.new > 0}
+  {#if offer}
     <Alert variant="info">
       <Icon name="info" />
-      <AlertTitle>{t('page.takeoverTitle', { count: preview.new })}</AlertTitle>
+      <AlertTitle>{t('page.takeoverTitle', { count: inMaterials })}</AlertTitle>
       <AlertDescription>
         <span class="flex flex-col gap-2">
           {t('page.takeoverText')}
@@ -135,7 +127,7 @@
         <EmptyState heading={t('page.emptyTitle')} headingLevel="h2" description={t('page.emptyText')}>
           {#snippet action()}
             <div class="flex flex-wrap justify-center gap-2">
-              {#if preview && preview.found > 0}<Button child={takeoverLink} />{/if}
+              {#if inMaterials > 0}<Button child={takeoverLink} />{/if}
               <ExtLink href={spoolyHref(daten, '/inventory')}>{t('page.createInSpooly')}</ExtLink>
             </div>
           {/snippet}
