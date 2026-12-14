@@ -1,0 +1,9 @@
+Spooly for Prusa Connect
+Built on Prusa Connect by Prusa Research a.s. (https://www.prusa3d.com)
+
+This module talks to the Prusa Connect server over the published plugin wire
+protocol. The protocol is implemented from its public specification in
+internal/wire. No code from the Prusa Connect SDK is included or linked.
+
+Prusa Connect is a product of Prusa Research a.s. and is distributed under its
+own licence. This module is a separate work under the MIT licence (see LICENSE).

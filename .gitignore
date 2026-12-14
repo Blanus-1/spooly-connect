@@ -1,0 +1,9 @@
+# Build-Ergebnisse
+/spooly-connect
+/spooly-connect_*
+/release/
+/.core/
+
+# Lokale Testdaten
+*.log
+/data/
