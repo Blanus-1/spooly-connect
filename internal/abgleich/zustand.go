@@ -18,7 +18,18 @@ type Geraet struct {
 	HistorieBis int64           `json:"historie_bis,omitempty"`
 	HistorieOK  bool            `json:"historie_ok,omitempty"`
 	Bekannt     []string        `json:"bekannt,omitempty"`
+	Notizen     []Notiz         `json:"notizen,omitempty"`
 	Kontakt     int64           `json:"kontakt,omitempty"`
+}
+
+// Notiz merkt sich, was wir zu einem gemeldeten Druck wissen, damit die
+// Oberfläche ihn in Spooly wiederfindet. Gemessen heißt: Zähler oder Tag
+// lieferten die Gramm, nicht nur der Plan.
+type Notiz struct {
+	ID       string `json:"id"`
+	Datei    string `json:"datei"`
+	Ende     int64  `json:"ende"`
+	Gemessen bool   `json:"gemessen,omitempty"`
 }
 
 // Zustand ist die Datei im Datenordner.

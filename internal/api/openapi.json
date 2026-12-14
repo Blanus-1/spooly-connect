@@ -3,7 +3,7 @@
   "info": {
     "title": "Spooly",
     "version": "0.1.0",
-    "description": "Pairing status and controls of the Spooly module."
+    "description": "Pairing, spools, slots and prints of the Spooly module."
   },
   "paths": {
     "/status": {
@@ -16,7 +16,9 @@
             "description": "The current status.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Status" }
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
               }
             }
           },
@@ -36,7 +38,9 @@
             "description": "The status after the request.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Status" }
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
               }
             }
           },
@@ -56,12 +60,361 @@
             "description": "The status after disconnecting.",
             "content": {
               "application/json": {
-                "schema": { "$ref": "#/components/schemas/Status" }
+                "schema": {
+                  "$ref": "#/components/schemas/Status"
+                }
               }
             }
           },
           "503": {
             "description": "The module has not been configured yet."
+          }
+        }
+      }
+    },
+    "/konto": {
+      "get": {
+        "operationId": "getAccount",
+        "summary": "Spooly plan",
+        "description": "Returns the plan of the paired Spooly account: free, trial or pro.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "plan"
+                  ],
+                  "properties": {
+                    "plan": {
+                      "type": "string",
+                      "enum": [
+                        "free",
+                        "trial",
+                        "pro"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/spulen": {
+      "get": {
+        "operationId": "listSpools",
+        "summary": "Spools in Spooly",
+        "description": "Returns the spools of the paired Spooly account that are not archived. Spooly's answers are kept for 20 seconds.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spools"
+                  ],
+                  "properties": {
+                    "spools": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/Spool"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/plaetze": {
+      "get": {
+        "operationId": "listSlots",
+        "summary": "Printers and their slots",
+        "description": "Returns the printers Connect knows with the slots the printer reports and, when Spooly can match them, the spool in each slot and the id to change it. spooly says whether Spooly could be reached.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spooly",
+                    "printers"
+                  ],
+                  "properties": {
+                    "spooly": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "unpaired",
+                        "waiting",
+                        "reconnect",
+                        "not_enabled",
+                        "unreachable"
+                      ]
+                    },
+                    "printers": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/PrinterSlots"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/plaetze/setzen": {
+      "post": {
+        "operationId": "assignSpool",
+        "summary": "Put a spool in a slot",
+        "description": "Puts a spool in a slot, also while the printer prints. Answers 409 andere_farbe when the printer reports another color; send confirm_color to put it in anyway.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot_id",
+                  "spool_id"
+                ],
+                "properties": {
+                  "slot_id": {
+                    "type": "string"
+                  },
+                  "spool_id": {
+                    "type": "string"
+                  },
+                  "confirm_color": {
+                    "type": "boolean"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/plaetze/leeren": {
+      "post": {
+        "operationId": "emptySlot",
+        "summary": "Empty a slot",
+        "description": "Takes the spool out of a slot. The spool stays in Spooly.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "slot_id"
+                ],
+                "properties": {
+                  "slot_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/jobs": {
+      "get": {
+        "operationId": "listJobs",
+        "summary": "Grams of prints",
+        "description": "Looks up prints of Connect by their job id (ids, comma separated, at most 100) and says what Spooly booked for them. The state is measured (grams from the counter or the NFC tag), estimated (planned grams), running, open (no spool assigned in Spooly) or unknown (nothing found).",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "jobs"
+                  ],
+                  "properties": {
+                    "jobs": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "$ref": "#/components/schemas/Job"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "parameters": [
+          {
+            "name": "ids",
+            "in": "query",
+            "required": true,
+            "description": "Job ids of Connect, comma separated.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      }
+    },
+    "/materials": {
+      "get": {
+        "operationId": "listMaterials",
+        "summary": "Spools in Materials",
+        "description": "Reads the spools of Prusa's Materials extension through the host, with the printer and slot they sit in. available is false when Materials is not installed.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "available",
+                    "spools"
+                  ],
+                  "properties": {
+                    "available": {
+                      "type": "boolean"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "Materials holds more spools than Spooly takes in one call."
+                    },
+                    "spools": {
+                      "type": "array",
+                      "items": {
+                        "$ref": "#/components/schemas/MaterialsSpool"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/uebernahme": {
+      "post": {
+        "operationId": "importMaterials",
+        "summary": "Take over spools from Materials",
+        "description": "Sends the spools of Materials to Spooly. With dry_run nothing is created and the answer is the preview. only_fitting takes only as many new spools as fit the account, spools in a printer first. ids limits the call to some spools.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Takeover"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example andere_farbe (409) when the printer reports another color, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "properties": {
+                  "dry_run": {
+                    "type": "boolean"
+                  },
+                  "only_fitting": {
+                    "type": "boolean"
+                  },
+                  "ids": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
           }
         }
       }
@@ -71,53 +424,524 @@
     "schemas": {
       "Status": {
         "type": "object",
-        "required": ["state", "spooly_url", "printers", "buffer"],
+        "required": [
+          "state",
+          "spooly_url",
+          "printers",
+          "buffer"
+        ],
         "properties": {
           "state": {
             "type": "string",
-            "enum": ["unpaired", "waiting", "paired", "reconnect"],
+            "enum": [
+              "unpaired",
+              "waiting",
+              "paired",
+              "reconnect"
+            ],
             "description": "unpaired: not paired. waiting: a code is shown. paired: paired. reconnect: Spooly refused the stored token, pair again."
           },
-          "code": { "type": "string", "description": "The pairing code to enter in Spooly. Only in the answer of startPairing." },
-          "code_url": { "type": "string", "description": "Link that opens Spooly with the code filled in. Only in the answer of startPairing." },
-          "code_until": { "type": "integer", "description": "Unix time until which the code is valid. Only in the answer of startPairing." },
+          "code": {
+            "type": "string",
+            "description": "The pairing code to enter in Spooly. Only in the answer of startPairing."
+          },
+          "code_url": {
+            "type": "string",
+            "description": "Link that opens Spooly with the code filled in. Only in the answer of startPairing."
+          },
+          "code_until": {
+            "type": "integer",
+            "description": "Unix time until which the code is valid. Only in the answer of startPairing."
+          },
           "code_error": {
             "type": "string",
-            "enum": ["denied", "expired", "failed", "unreachable"],
+            "enum": [
+              "denied",
+              "expired",
+              "failed",
+              "unreachable"
+            ],
             "description": "Why the last pairing attempt ended without a pairing."
           },
-          "spooly_url": { "type": "string", "description": "The Spooly server the module talks to." },
+          "spooly_url": {
+            "type": "string",
+            "description": "The Spooly server the module talks to."
+          },
           "printers": {
             "type": "array",
-            "items": { "$ref": "#/components/schemas/Printer" }
+            "items": {
+              "$ref": "#/components/schemas/Printer"
+            }
           },
-          "buffer": { "type": "integer", "description": "Messages waiting to be sent to Spooly." },
-          "last_contact": { "type": "integer", "description": "Unix time of the last accepted message." }
+          "buffer": {
+            "type": "integer",
+            "description": "Messages waiting to be sent to Spooly."
+          },
+          "last_contact": {
+            "type": "integer",
+            "description": "Unix time of the last accepted message."
+          }
         }
       },
       "Printer": {
         "type": "object",
-        "required": ["name", "online", "state"],
+        "required": [
+          "name",
+          "online",
+          "state"
+        ],
         "properties": {
-          "name": { "type": "string" },
-          "online": { "type": "boolean", "description": "Whether Connect currently has a connection to the printer." },
+          "name": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean",
+            "description": "Whether Connect currently has a connection to the printer."
+          },
           "state": {
             "type": "string",
-            "enum": ["ok", "pending", "cloud_active"],
+            "enum": [
+              "ok",
+              "pending",
+              "cloud_active"
+            ],
             "description": "ok: known to Spooly. pending: not announced yet. cloud_active: the printer is still connected to Prusa Cloud in Spooly."
           },
           "spooly_status": {
             "type": "string",
-            "enum": ["new", "adopted", "known"],
+            "enum": [
+              "new",
+              "adopted",
+              "known"
+            ],
             "description": "How Spooly met the printer: new, adopted from the Prusa Cloud connection by serial number, or known already."
           },
-          "notice": { "type": "string", "description": "Text from Spooly to show to the user." },
+          "notice": {
+            "type": "string",
+            "description": "Text from Spooly to show to the user."
+          },
           "notice_code": {
             "type": "string",
-            "enum": ["cloud_active", "not_enabled"],
+            "enum": [
+              "cloud_active",
+              "not_enabled"
+            ],
             "description": "Machine-readable reason behind the notice."
           },
-          "last_contact": { "type": "integer", "description": "Unix time of the last accepted message for this printer." }
+          "last_contact": {
+            "type": "integer",
+            "description": "Unix time of the last accepted message for this printer."
+          }
+        }
+      },
+      "Spool": {
+        "type": "object",
+        "required": [
+          "id",
+          "title",
+          "remaining_g",
+          "full_g"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Spooly's id of the spool, as the slot call takes it."
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "description": "The #ID shown in Spooly."
+          },
+          "title": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string",
+            "description": "#RRGGBB."
+          },
+          "finish": {
+            "type": "string"
+          },
+          "remaining_g": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "full_g": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "location": {
+            "type": "string"
+          }
+        }
+      },
+      "SlotSpool": {
+        "type": "object",
+        "required": [
+          "id",
+          "title"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          }
+        }
+      },
+      "Slot": {
+        "type": "object",
+        "required": [
+          "nr",
+          "present",
+          "nfc",
+          "active",
+          "spool"
+        ],
+        "properties": {
+          "nr": {
+            "type": "integer",
+            "description": "Number of the slot in Connect, from 1."
+          },
+          "present": {
+            "type": "boolean",
+            "description": "Whether the printer reports a filament in the slot."
+          },
+          "material": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "nfc": {
+            "type": "boolean",
+            "description": "Whether the printer read the spool from its NFC tag."
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "slot_id": {
+            "type": "string",
+            "description": "Spooly's id of the slot, only when Spooly can match it."
+          },
+          "spool": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SlotSpool"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          }
+        }
+      },
+      "PrinterSlots": {
+        "type": "object",
+        "required": [
+          "device_id",
+          "key",
+          "name",
+          "online",
+          "state",
+          "measured",
+          "linked",
+          "slots"
+        ],
+        "properties": {
+          "device_id": {
+            "type": "string"
+          },
+          "key": {
+            "type": "string",
+            "description": "The printer's key in Spooly."
+          },
+          "name": {
+            "type": "string"
+          },
+          "model": {
+            "type": "string"
+          },
+          "firmware": {
+            "type": "string"
+          },
+          "online": {
+            "type": "boolean"
+          },
+          "state": {
+            "type": "string"
+          },
+          "measured": {
+            "type": "boolean",
+            "description": "Whether the printer counts the filament per slot (firmware 8 and newer)."
+          },
+          "linked": {
+            "type": "boolean",
+            "description": "Whether the slots are matched to Spooly's."
+          },
+          "slots": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/Slot"
+            }
+          },
+          "print": {
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "progress": {
+                "type": "number"
+              },
+              "remain_minutes": {
+                "type": "integer"
+              },
+              "active": {
+                "type": "integer"
+              },
+              "grams": {
+                "type": "number",
+                "description": "Grams the active slot used so far."
+              }
+            }
+          }
+        }
+      },
+      "JobSpool": {
+        "type": "object",
+        "required": [
+          "title",
+          "grams"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "number": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "title": {
+            "type": "string"
+          },
+          "color": {
+            "type": "string"
+          },
+          "grams": {
+            "type": "number"
+          }
+        }
+      },
+      "Job": {
+        "type": "object",
+        "required": [
+          "state"
+        ],
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "measured",
+              "estimated",
+              "running",
+              "open",
+              "unknown"
+            ]
+          },
+          "grams": {
+            "type": "number"
+          },
+          "spools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JobSpool"
+            }
+          }
+        }
+      },
+      "MaterialsSpool": {
+        "type": "object",
+        "required": [
+          "materials_id",
+          "material",
+          "brand",
+          "name",
+          "remaining_g"
+        ],
+        "description": "One spool in the form of the contract with Spooly.",
+        "properties": {
+          "materials_id": {
+            "type": "string"
+          },
+          "material": {
+            "type": "string"
+          },
+          "brand": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "color": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "diameter_mm": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "density": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "full_g": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "remaining_g": {
+            "type": "number"
+          },
+          "location": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "note": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "tag_uid": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "printer_key": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "platz": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          }
+        }
+      },
+      "Takeover": {
+        "type": "object",
+        "required": [
+          "found",
+          "new",
+          "existing",
+          "fit",
+          "pro",
+          "created",
+          "assigned",
+          "spools"
+        ],
+        "properties": {
+          "found": {
+            "type": "integer"
+          },
+          "new": {
+            "type": "integer"
+          },
+          "existing": {
+            "type": "integer"
+          },
+          "fit": {
+            "type": "integer",
+            "description": "How many of the new spools fit the account."
+          },
+          "limit": {
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "pro": {
+            "type": "boolean"
+          },
+          "created": {
+            "type": "integer"
+          },
+          "assigned": {
+            "type": "integer"
+          },
+          "truncated": {
+            "type": "boolean"
+          },
+          "spools": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "required": [
+                "materials_id",
+                "status"
+              ],
+              "properties": {
+                "materials_id": {
+                  "type": "string"
+                },
+                "status": {
+                  "type": "string",
+                  "enum": [
+                    "neu",
+                    "schon_da",
+                    "ueber_limit"
+                  ]
+                },
+                "spool_id": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                }
+              }
+            }
+          }
         }
       }
     }

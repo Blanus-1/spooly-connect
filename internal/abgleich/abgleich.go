@@ -377,6 +377,7 @@ func (a *App) jobEnde(ctx context.Context, id string, s wire.JobSettled) {
 		g.Lauf = nil
 	}
 	g.Bekannt = merken(g.Bekannt, s.JobID)
+	g.Notizen = merkeNotiz(g.Notizen, Notiz{ID: s.JobID, Datei: auftrag.Filename, Ende: auftrag.EndTime, Gemessen: echtGemessen(auftrag.Gemessen)})
 	if t := unix(s.Ended); t > g.HistorieBis {
 		g.HistorieBis = t
 	}

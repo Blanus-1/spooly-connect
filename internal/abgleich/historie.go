@@ -74,6 +74,7 @@ func (a *App) nachholen(ctx context.Context, id string) {
 
 	var jobs []spooly.Auftrag
 	var ids []string
+	var notizen []Notiz
 	var bis int64
 	for _, z := range zeilen {
 		if slices.Contains(bekannt, z.ID) {
@@ -85,6 +86,7 @@ func (a *App) nachholen(ctx context.Context, id string) {
 		}
 		jobs = append(jobs, auftrag)
 		ids = append(ids, z.ID)
+		notizen = append(notizen, Notiz{ID: z.ID, Datei: auftrag.Filename, Ende: auftrag.EndTime})
 		bis = max(bis, auftrag.EndTime)
 	}
 
@@ -108,6 +110,9 @@ func (a *App) nachholen(ctx context.Context, id string) {
 	defer a.mu.Unlock()
 	for _, jid := range ids {
 		g.Bekannt = merken(g.Bekannt, jid)
+	}
+	for _, n := range notizen {
+		g.Notizen = merkeNotiz(g.Notizen, n)
 	}
 	if g.Lauf != nil && slices.Contains(ids, g.Lauf.JobID) {
 		g.Lauf = nil

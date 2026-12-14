@@ -1,5 +1,6 @@
 // Package api bedient die HTTP-Routen des Moduls, die Connect über
-// routes.serve an uns durchreicht.
+// routes.serve an uns durchreicht. Die Oberfläche im Browser spricht nur mit
+// diesen Routen und nie direkt mit spooly.eu.
 package api
 
 import (
@@ -7,8 +8,11 @@ import (
 	_ "embed"
 	"encoding/json"
 	"net/http"
+	"time"
 
 	"github.com/blanus-1/spooly-connect/internal/abgleich"
+	"github.com/blanus-1/spooly-connect/internal/materials"
+	"github.com/blanus-1/spooly-connect/internal/spooly"
 	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
@@ -25,11 +29,28 @@ type Modul interface {
 	Status() abgleich.Status
 	Koppeln(ctx context.Context) abgleich.Status
 	Trennen() abgleich.Status
+	Geraete() []abgleich.GeraetInfo
+	Job(id string) (abgleich.JobInfo, bool)
+	Daten
+}
+
+// Daten sind die Aufrufe an Spooly und an Materials.
+type Daten interface {
+	Ich(ctx context.Context) (spooly.Ich, error)
+	Spulen(ctx context.Context) ([]spooly.Spule, error)
+	Slots(ctx context.Context) ([]spooly.Slot, error)
+	Drucke(ctx context.Context, anzahl int) ([]spooly.Druck, error)
+	SlotZuordnen(ctx context.Context, slotID, spuleID string, farbeOK bool) error
+	SlotLeeren(ctx context.Context, slotID string) error
+	Uebernehmen(ctx context.Context, a spooly.UebernahmeAnfrage) (spooly.UebernahmeAntwort, error)
+	Materials(ctx context.Context, platz materials.Platz) (materials.Bestand, error)
 }
 
 type anfrage struct {
 	Method string `json:"method"`
 	Path   string `json:"path"`
+	Query  string `json:"query"`
+	Body   []byte `json:"body"`
 }
 
 type antwort struct {
@@ -38,9 +59,36 @@ type antwort struct {
 	Body    []byte              `json:"body"`
 }
 
+type handler func(ctx context.Context, m Modul, req anfrage) antwort
+
+type route struct{ methode, pfad string }
+
+// Daten von Spooly bleiben so lange im Speicher, damit die Oberfläche die
+// Schnittstelle (Tageslimit des Schlüssels) nicht bei jedem Öffnen belastet.
+const ablauf = 20 * time.Second
+
 // Serve antwortet auf routes.serve. Vor plugin.configure liefert modul nil,
 // dann gibt es 503.
 func Serve(modul func() Modul) wire.Handler {
+	d := &dienst{speicher: map[string]eintrag{}, jetzt: time.Now}
+	routen := map[route]handler{}
+	pfade := map[string]bool{}
+	setze := func(methode, pfad string, h handler) {
+		routen[route{methode, pfad}] = h
+		pfade[pfad] = true
+	}
+	setze(http.MethodGet, "/status", d.status)
+	setze(http.MethodPost, "/koppeln", d.koppeln)
+	setze(http.MethodPost, "/trennen", d.trennen)
+	setze(http.MethodGet, "/konto", d.konto)
+	setze(http.MethodGet, "/spulen", d.spulen)
+	setze(http.MethodGet, "/plaetze", d.plaetze)
+	setze(http.MethodPost, "/plaetze/setzen", d.setzen)
+	setze(http.MethodPost, "/plaetze/leeren", d.leeren)
+	setze(http.MethodGet, "/jobs", d.jobs)
+	setze(http.MethodGet, "/materials", d.materials)
+	setze(http.MethodPost, "/uebernahme", d.uebernahme)
+
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
 		var req anfrage
 		if err := json.Unmarshal(params, &req); err != nil {
@@ -50,15 +98,10 @@ func Serve(modul func() Modul) wire.Handler {
 		if m == nil {
 			return jsonAntwort(http.StatusServiceUnavailable, map[string]string{"error": "not_ready"}), nil
 		}
-
-		switch {
-		case req.Path == "/status" && req.Method == http.MethodGet:
-			return jsonAntwort(http.StatusOK, m.Status()), nil
-		case req.Path == "/koppeln" && req.Method == http.MethodPost:
-			return jsonAntwort(http.StatusOK, m.Koppeln(ctx)), nil
-		case req.Path == "/trennen" && req.Method == http.MethodPost:
-			return jsonAntwort(http.StatusOK, m.Trennen()), nil
-		case req.Path == "/status" || req.Path == "/koppeln" || req.Path == "/trennen":
+		if h, ok := routen[route{req.Method, req.Path}]; ok {
+			return h(ctx, m, req), nil
+		}
+		if pfade[req.Path] {
 			return jsonAntwort(http.StatusMethodNotAllowed, map[string]string{"error": "method_not_allowed"}), nil
 		}
 		return jsonAntwort(http.StatusNotFound, map[string]string{"error": "not_found"}), nil

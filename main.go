@@ -20,6 +20,7 @@ import (
 
 	"github.com/blanus-1/spooly-connect/internal/abgleich"
 	"github.com/blanus-1/spooly-connect/internal/api"
+	"github.com/blanus-1/spooly-connect/internal/materials"
 	"github.com/blanus-1/spooly-connect/internal/puffer"
 	"github.com/blanus-1/spooly-connect/internal/spooly"
 	"github.com/blanus-1/spooly-connect/internal/wire"
@@ -62,7 +63,21 @@ type modul struct {
 	ctx  context.Context
 	conn *wire.Conn
 	logf *log.Logger
-	app  atomic.Pointer[abgleich.App]
+	app  atomic.Pointer[verbund]
+}
+
+// verbund gibt den Routen den Abgleich, den Client von Spooly und den Zugang
+// zu Materials in die Hand.
+type verbund struct {
+	*abgleich.App
+	*spooly.Client
+	host *wire.Host
+}
+
+// Materials liest den Bestand von Materials. Ist es nicht installiert, kommt
+// materials.ErrNichtDa zurück.
+func (v *verbund) Materials(ctx context.Context, platz materials.Platz) (materials.Bestand, error) {
+	return materials.Lesen(ctx, v.host, platz)
 }
 
 func (m *modul) info(context.Context, json.RawMessage) (any, error) {
@@ -76,8 +91,8 @@ func (m *modul) info(context.Context, json.RawMessage) (any, error) {
 }
 
 func (m *modul) aktuell() api.Modul {
-	if a := m.app.Load(); a != nil {
-		return a
+	if v := m.app.Load(); v != nil {
+		return v
 	}
 	return nil
 }
@@ -119,15 +134,17 @@ func (m *modul) konfigurieren(_ context.Context, params json.RawMessage) (any, e
 	}
 
 	puf := puffer.Oeffnen(filepath.Join(daten, "puffer.json"), puffer.StandardMax, m.logf)
+	host := wire.NewHost(m.conn)
+	client := spooly.NewClient(basis, daten, version)
 	app := abgleich.New(abgleich.Config{
-		Host:        wire.NewHost(m.conn),
-		Spooly:      spooly.NewClient(basis, daten, version),
+		Host:        host,
+		Spooly:      client,
 		Puffer:      puf,
 		Datenordner: daten,
 		SpoolyURL:   basis,
 		Log:         m.logf,
 	})
-	m.app.Store(app)
+	m.app.Store(&verbund{App: app, Client: client, host: host})
 	app.Start(m.ctx)
 	m.logf.Printf("läuft, Spooly unter %s", basis)
 	return nil, nil
