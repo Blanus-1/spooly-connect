@@ -55,7 +55,7 @@ egress:
     ports: [443]
     from: process
     why: Links this server to your Spooly account and books the filament of each print to your spools.
-    sends: Printer name, model, serial number, firmware and state, the filament in each tool or slot (material, color, spool NFC id, grams), finished prints with file name, times and grams used, the spool you pick for a slot, and only when you open the takeover from Materials the spools of Materials (name, color, grams left, location, note, NFC id). No files, no camera images.
+    sends: Printer name, model, serial, firmware and state; per slot material, color, spool NFC id and grams; finished prints with file name, times and grams; the spool you pick; on takeover the Materials spools. No files, no camera images.
   - host: dev.spooly.eu
     ports: [443]
     from: process
