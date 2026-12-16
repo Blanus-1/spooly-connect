@@ -202,7 +202,7 @@
             {/if}
           </div>
         {/each}
-        {#if many}
+        {#if many && group.checks.length > visible.length}
           <button
             type="button"
             class="flex w-full cursor-pointer items-center gap-3 px-1 py-2.5 text-start text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-touch-target"
