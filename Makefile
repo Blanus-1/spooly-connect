@@ -9,7 +9,7 @@
 # und zu require.core in module.yaml passen.
 
 CORE := .core
-CORE_REF ?= v0.1.0-beta.3
+CORE_REF ?= v0.1.0-beta.4
 export CI ?= true
 
 .PHONY: core ui-build
