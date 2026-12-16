@@ -39,6 +39,34 @@ func TestPruefeURL(t *testing.T) {
 	}
 }
 
+func TestPruefeURLTestAusnahme(t *testing.T) {
+	const lokal = "http://127.0.0.1:18080"
+	// ohne Variable bleibt http auf localhost verboten
+	if got, err := pruefeURL(lokal); err == nil {
+		t.Errorf("ohne Variable: %q, sollte scheitern", got)
+	}
+
+	t.Setenv(testURLEnv, lokal)
+	if got, err := pruefeURL(lokal); err != nil || got != lokal {
+		t.Errorf("pruefeURL(%q) = %q, %v", lokal, got, err)
+	}
+	// nur genau die gesetzte Adresse, sonst bleibt alles wie sonst
+	for _, in := range []string{"http://127.0.0.1:18081", "http://localhost:18080", "http://127.0.0.1:18080/x", "http://10.0.0.1:18080"} {
+		if got, err := pruefeURL(in); err == nil {
+			t.Errorf("pruefeURL(%q) = %q, sollte scheitern", in, got)
+		}
+	}
+	if got, err := pruefeURL("https://dev.spooly.eu"); err != nil || got != "https://dev.spooly.eu" {
+		t.Errorf("dev.spooly.eu: %q, %v", got, err)
+	}
+
+	// eine Variable in falscher Form öffnet nichts
+	t.Setenv(testURLEnv, "http://10.0.0.1:80")
+	if got, err := pruefeURL("http://10.0.0.1:80"); err == nil {
+		t.Errorf("fremde Adresse: %q, sollte scheitern", got)
+	}
+}
+
 func TestInfoPasstZumManifest(t *testing.T) {
 	m := &modul{}
 	roh, err := m.info(context.Background(), nil)

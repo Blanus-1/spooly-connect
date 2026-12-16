@@ -15,6 +15,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"regexp"
 	"sync/atomic"
 	"syscall"
 
@@ -150,9 +151,20 @@ func (m *modul) konfigurieren(_ context.Context, params json.RawMessage) (any, e
 	return nil, nil
 }
 
+// testURLEnv ist die Ausnahme für den Ende-zu-Ende-Test in der CI. Connect gibt
+// einem Modul nur PATH, HOME, TZ, LANG, TMPDIR, die Proxy-Variablen und LC_*
+// weiter, deshalb der Name.
+const testURLEnv = "LC_SPOOLY_TEST_URL"
+
+var testURLForm = regexp.MustCompile(`^http://127\.0\.0\.1:[0-9]{1,5}$`)
+
 // pruefeURL lässt nur zu, was module.yaml unter egress angibt: spooly.eu und
-// dev.spooly.eu über HTTPS.
+// dev.spooly.eu über HTTPS. Nur wenn testURLEnv gesetzt ist und genau diese
+// Adresse (http://127.0.0.1:<port>) kommt, gilt sie auch.
 func pruefeURL(s string) (string, error) {
+	if t := os.Getenv(testURLEnv); t != "" && s == t && testURLForm.MatchString(t) {
+		return t, nil
+	}
 	u, err := url.Parse(s)
 	if err != nil {
 		return "", fmt.Errorf("spooly_url unlesbar: %w", err)
