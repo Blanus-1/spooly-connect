@@ -1,34 +1,51 @@
 name: Nightly
 
-# Jede Nacht: das neueste Prusa-Connect-Release, ein simulierter Core One mit
-# NFC-Spule (printersim), unser Modul, und als Gegenstelle dev.spooly.eu. Am
-# Ende muss ein Druck mit gemessenen Gramm in Spooly stehen. Bricht etwas, weil
-# Prusa die Schnittstelle geändert hat, öffnet der Lauf ein Issue.
-#
-# Stellen mit TODO sind aus der Doku von Prusa nicht eindeutig und müssen beim
-# ersten echten Lauf gegen das Release geprüft werden.
+# Ende-zu-Ende ohne echtes Spooly: Prusa Connect Local aus dem Release, zwei
+# simulierte Drucker (printersim), unser Modul aus dem eigenen Build und
+# Fake-Spooly (tools/fakespooly) als Gegenstelle. Am Ende prüft jq das
+# Protokoll von Fake-Spooly, und Playwright macht Screenshots der Oberfläche.
+# Jede Nacht gegen das neueste Release von Prusa; bricht dabei etwas, öffnet
+# der Lauf ein Issue. Bei Push und von Hand gegen die feste Version.
 on:
   schedule:
     - cron: '17 2 * * *'
   workflow_dispatch:
+    inputs:
+      connect_tag:
+        description: 'Release von Prusa Connect, leer nimmt v0.1.0-beta.4'
+        required: false
+        default: ''
+  push:
+    branches: [e2e, dev]
 
 permissions:
   contents: read
 
+concurrency:
+  group: nightly-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   ende-zu-ende:
     runs-on: ubuntu-latest
-    timeout-minutes: 30
+    timeout-minutes: 40
     permissions:
       contents: read
     outputs:
       tag: ${{ steps.release.outputs.tag }}
-    # Die Geheimnisse hängen nur an den Schritten, die sie brauchen. Server und
-    # Simulator von Prusa laufen ohne sie.
+    defaults:
+      run:
+        shell: bash
     env:
-      SPOOLY_URL: https://dev.spooly.eu
+      CONNECT_TAG_STANDARD: v0.1.0-beta.4
       CONNECT_ADDR: 127.0.0.1:8080
-      SETUP_CODE: NGHT-0000-0001
+      FAKE_ADDR: 127.0.0.1:18080
+      SETUP_CODE: SpoolyE2Etest2026
+      TEST_USER: admin
+      TEST_PASS: e2e-Passwort-2026
+      NS: com.github.aux.blanus-1.spooly-connect
+      RUN: ${{ github.workspace }}/run
+      PLAYWRIGHT_VERSION: 1.65.2
     steps:
       - uses: actions/checkout@v5
         with:
@@ -36,136 +53,220 @@ jobs:
       - uses: actions/setup-go@v6
         with:
           go-version-file: go.mod
+      # Node und pnpm wie im Builder von Prusa: Node 22, pnpm aus packageManager.
+      - uses: actions/setup-node@a0853c24544627f65ddf259abe73b1d18a591444 # v5.0.0
+        with:
+          node-version: '22'
+          package-manager-cache: false
+      - run: corepack enable
 
-      - name: Neuestes Prusa-Connect-Release finden
+      - name: Version von Prusa Connect bestimmen
         id: release
         env:
           GH_TOKEN: ${{ github.token }}
+          EINGABE: ${{ inputs.connect_tag }}
         run: |
-          tag=$(gh api 'repos/prusa3d/prusa-connect/releases?per_page=1' --jq '.[0].tag_name')
+          if [ -n "$EINGABE" ]; then
+            tag=$EINGABE
+          elif [ "$GITHUB_EVENT_NAME" = schedule ]; then
+            tag=$(gh api 'repos/prusa3d/prusa-connect/releases?per_page=1' --jq '.[0].tag_name')
+          else
+            tag=$CONNECT_TAG_STANDARD
+          fi
+          [[ "$tag" =~ ^v[0-9][0-9A-Za-z.+-]*$ ]] || { echo "::error::Unbrauchbarer Tag: $tag"; exit 1; }
           echo "CONNECT_TAG=$tag" >> "$GITHUB_ENV"
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
           echo "Prusa Connect $tag"
-      - name: Server herunterladen und prüfen
+
+      - name: Server von Prusa herunterladen und prüfen
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          mkdir -p server && cd server
+          mkdir -p run/config
+          cd run
           gh release download "$CONNECT_TAG" -R prusa3d/prusa-connect -p 'prusa_connect_amd64' -p 'SHA256SUMS'
           sha256sum --check --ignore-missing SHA256SUMS
           chmod +x prusa_connect_amd64
           ./prusa_connect_amd64 --version
-      - name: Simulator aus dem Quellcode von Prusa holen
-        run: git clone --quiet --depth 1 --branch "$CONNECT_TAG" https://github.com/prusa3d/prusa-connect.git prusa-src
 
-      - name: Modul bauen und als Release-Ordner ablegen
+      # Wie der Builder von Prusa: make core, make ui-build, Go für linux_amd64.
+      - name: Modul bauen
         run: |
-          mkdir release
-          go build -trimpath -o release/spooly-connect_linux_amd64 .
-          # Ohne Bündel: der Block ui steht am Ende der Datei.
-          zeile=$(grep -n '^# Die Oberfläche in Connect' module.yaml | cut -d: -f1)
-          head -n "$((zeile - 1))" module.yaml > release/module.yaml
+          make core CORE_REF="$CONNECT_TAG"
+          make ui-build CORE_REF="$CONNECT_TAG"
+          mkdir -p bin
+          CGO_ENABLED=0 GOOS=linux GOARCH=amd64 go build -trimpath -o bin/spooly-connect_linux_amd64 .
+          sh .core/extensions/scripts/pack-release.sh ui/dist bin/spooly-connect_linux_amd64 release
+          ls -R release | head -40
 
-      - name: Modul installieren
-        working-directory: server
+      - name: Simulator und Fake-Spooly bauen
         run: |
-          ./prusa_connect_amd64 module add github.com/blanus-1/spooly-connect@0.1.0 -from ../release -approve
-          ./prusa_connect_amd64 module list
+          (cd .core && go build -o ../bin/printersim ./tools/printersim)
+          go build -o bin/fakespooly ./tools/fakespooly
 
-      # TODO: Schlüssel und Ort stimmen mit der Doku (getting-started.md,
-      # printer-configuration.md) nur dem Sinn nach. Beim ersten Lauf prüfen:
-      # setup_code, Verbinder-Modus "none" (Drucker ohne Freigabe zulassen) und
-      # die Einstellung spooly_url des Moduls.
-      - name: Server konfigurieren
-        working-directory: server
+      - name: Fake-Spooly starten
         run: |
-          mkdir -p config
-          cat > config/config.yaml <<YAML
+          nohup bin/fakespooly -addr "$FAKE_ADDR" -log run/fakespooly.jsonl > run/fakespooly.log 2>&1 &
+          for _ in $(seq 1 30); do
+            curl -s -o /dev/null "http://$FAKE_ADDR/" && exit 0
+            sleep 1
+          done
+          echo "::error::Fake-Spooly kommt nicht hoch"
+          exit 1
+
+      # Erster Start: Einrichtung mit Setup-Code, Nutzer admin, Drucker ohne
+      # Freigabe. Danach stoppen, das Modul installieren und neu starten.
+      - name: Connect einrichten
+        run: |
+          cat > run/config/config.yaml <<YAML
           core:
             auth:
+              local: true
               setup_code: "$SETUP_CODE"
             connectors:
               xbuddy:
+                type: xbuddy
                 config:
                   mode: none
-          resources:
-            sink:
-              spooly-connect:
-                config:
-                  spooly_url: "$SPOOLY_URL"
           YAML
+          test/e2e/server.sh start
+          curl -fsS -X POST "http://$CONNECT_ADDR/api/v1/setup" -H 'content-type: application/json' \
+            -d "{\"code\":\"$SETUP_CODE\",\"mode\":\"required\",\"account\":{\"username\":\"$TEST_USER\",\"password\":\"$TEST_PASS\"},\"admission\":\"open\"}"
+          test/e2e/server.sh stop
 
-      - name: Server starten und einrichten
-        working-directory: server
+      - name: Modul installieren
+        working-directory: run
         run: |
-          nohup ./prusa_connect_amd64 > server.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -fsS "http://$CONNECT_ADDR/api/v1/health" > /dev/null && break
-            sleep 1
-          done
-          curl -fsS -X POST "http://$CONNECT_ADDR/api/v1/setup" \
-            -H 'content-type: application/json' \
-            -d "{\"code\":\"$SETUP_CODE\",\"mode\":\"open\",\"admission\":\"open\"}"
+          printf '{"spooly_url":"http://%s"}' "$FAKE_ADDR" > settings.json
+          ./prusa_connect_amd64 module add github.com/blanus-1/spooly-connect@0.1.0 \
+            -config config/config.yaml -from ../release -settings settings.json -approve 2>&1 | tee module-add.log
+          ./prusa_connect_amd64 module list -config config/config.yaml 2>&1 | tee module-list.log
 
-      # TODO: Der Datenordner des Moduls steht in der Ausgabe von "module list".
-      # Dort liegt der Token von Spooly als Datei. Der Test-Token ersetzt die
-      # Kopplung per Code, die sich nicht automatisieren lässt.
-      - name: Spooly-Token für die Kopplung ablegen
-        working-directory: server
+      - name: Connect mit Modul starten
         env:
-          SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
+          LC_SPOOLY_TEST_URL: http://${{ env.FAKE_ADDR }}
         run: |
-          dir=$(find config/config.d/modules -type d -name data | head -1)
-          test -n "$dir" || { echo "::error::Datenordner des Moduls nicht gefunden"; exit 1; }
-          umask 077
-          printf '{"access_token":"%s"}' "$SPOOLY_TEST_TOKEN" > "$dir/spooly-token.json"
-          # Das Modul liest die Datei beim Start: einmal neu starten.
-          pkill -f prusa_connect_amd64 || true
-          sleep 2
-          nohup ./prusa_connect_amd64 > server.log 2>&1 &
-          for i in $(seq 1 60); do
-            curl -fsS "http://$CONNECT_ADDR/api/v1/health" > /dev/null && break
-            sleep 1
-          done
+          test/e2e/server.sh start
+          curl -fsS -c run/cookies.txt -X POST "http://$CONNECT_ADDR/api/v1/auth/login" -H 'content-type: application/json' \
+            -d "{\"username\":\"$TEST_USER\",\"password\":\"$TEST_PASS\"}"
+          token=$(curl -fsS -b run/cookies.txt -X POST "http://$CONNECT_ADDR/api/v1/auth/credentials" -H 'content-type: application/json' -d '{"name":"e2e"}' | jq -r .token)
+          echo "::add-mask::$token"
+          printf '%s' "$token" > run/token
+          curl -fsS -H "Authorization: Bearer $token" "http://$CONNECT_ADDR/api/v1/modules/$NS/status" | tee run/status-vorher.json
 
-      - name: Simulierten Core One mit NFC-Spule starten
-        working-directory: prusa-src
+      - name: Simulierte Drucker starten
         run: |
-          nohup go run ./tools/printersim -url "http://$CONNECT_ADDR" -model COREONE -tagged \
-            -serial NIGHTLY -print-time 30s -count 1 > ../printersim.log 2>&1 &
-          sleep 60
-
-      # TODO: Abfrage gegen dev.spooly.eu. Der Pfad und die Felder sind die der
-      # API v1 (/api/v1/prints). Wenn der Teil 2 des Vertrags steht, hier prüfen,
-      # dass der Druck Plätze mit Quelle "odometer" oder "tag" hat.
-      - name: In Spooly muss ein Druck mit Gramm stehen
-        env:
-          SPOOLY_TEST_TOKEN: ${{ secrets.SPOOLY_TEST_TOKEN }}
-        run: |
-          for i in $(seq 1 30); do
-            n=$(curl -fsS -H "Authorization: Bearer $SPOOLY_TEST_TOKEN" "$SPOOLY_URL/api/v1/prints?limit=20" \
-              | jq '[.items[]? | select(.source == "prusa_connect")] | length') || n=0
-            [ "${n:-0}" -gt 0 ] && exit 0
-            sleep 10
+          nohup bin/printersim -url "http://$CONNECT_ADDR" -model COREONE -tagged -serial E2ECORE \
+            -print-time 40s -cameras=false -v > run/printersim-core.log 2>&1 &
+          nohup bin/printersim -url "http://$CONNECT_ADDR" -model MK4S -mmu -serial E2EMMU \
+            -print-time 40s -cameras=false -v > run/printersim-mmu.log 2>&1 &
+          source test/e2e/lib.sh
+          for _ in $(seq 1 60); do
+            n=$(drucker | jq 'length')
+            [ "${n:-0}" -ge 2 ] && break
+            sleep 2
           done
-          echo "::error::Kein Druck aus Prusa Connect in Spooly"
+          drucker | tee run/drucker.json
+          [ "$(jq length run/drucker.json)" -ge 2 ] || { echo "::error::Simulierte Drucker nicht in Connect"; exit 1; }
+
+      # Die Kopplung läuft über die eigene Route des Moduls. Fake-Spooly
+      # bestätigt den Code beim zweiten Abfragen.
+      - name: Mit Fake-Spooly koppeln
+        run: |
+          source test/e2e/lib.sh
+          api -fX POST "$URL/api/v1/modules/$NS/koppeln" | tee run/koppeln.json
+          for _ in $(seq 1 60); do
+            [ "$(api "$URL/api/v1/modules/$NS/status" | jq -r .state)" = paired ] && break
+            sleep 2
+          done
+          api "$URL/api/v1/modules/$NS/status" | tee run/status-gekoppelt.json
+          [ "$(jq -r .state run/status-gekoppelt.json)" = paired ] || { echo "::error::Nicht gekoppelt"; exit 1; }
+
+      - name: Warten, bis beide Drucker bei Fake-Spooly angemeldet sind
+        run: |
+          source test/e2e/lib.sh
+          for _ in $(seq 1 60); do
+            [ -n "$(schluessel '^core.?one')" ] && [ -n "$(schluessel '^mk4s')" ] && exit 0
+            sleep 2
+          done
+          echo "::warning::Nicht beide Drucker angemeldet"
+          protokoll | jq -c '.[] | {methode, pfad, status}' | tail -n 20
+          [ -n "$(schluessel '^core.?one')" ]
+
+      - name: Druck starten und abwarten
+        run: |
+          source test/e2e/lib.sh
+          drucker | jq -r '.[].id' | while read -r id; do
+            for _ in $(seq 1 30); do
+              code=$(api -o run/start.json -w '%{http_code}' -X POST "$URL/api/v1/devices/$id/commands" \
+                -H 'content-type: application/json' -d '{"verb":"core.command.start_print","args":{"path":"usb/tangle.bgcode"}}')
+              echo "Druck auf $id: HTTP $code $(cat run/start.json)"
+              [ "$code" -ge 200 ] && [ "$code" -lt 300 ] && break
+              sleep 2
+            done
+          done
+          core=$(schluessel '^core.?one')
+          for _ in $(seq 1 80); do
+            gemessener_druck "$core" && exit 0
+            sleep 3
+          done
+          echo "::error::Kein gemessener Druck beim Core One nach 4 Minuten"
           exit 1
+
+      - name: Playwright einrichten
+        if: always()
+        run: |
+          npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
+          "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
+
+      - name: Screenshots
+        if: always()
+        env:
+          CONNECT_URL: http://${{ env.CONNECT_ADDR }}
+          USER_NAME: ${{ env.TEST_USER }}
+          PASS: ${{ env.TEST_PASS }}
+          OUT: ${{ github.workspace }}/screens
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node test/e2e/screens.cjs
+
+      - name: Meldungen von Fake-Spooly prüfen
+        run: test/e2e/pruefen.sh
+
+      - name: Logs einsammeln
+        if: always()
+        run: |
+          source test/e2e/lib.sh
+          api "$URL/api/v1/resources/sink/spooly-connect/log" > run/modul-stderr.log 2>&1 || true
+          api "$URL/api/v1/resources" > run/resources.json 2>&1 || true
+          drucker > run/drucker-ende.json 2>&1 || true
+          api "$URL/api/v1/modules/$NS/status" > run/status-ende.json 2>&1 || true
 
       - name: Logs sichern
         if: always()
-        uses: actions/upload-artifact@v5
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: logs
           path: |
-            server/server.log
-            printersim.log
+            run/*.log
+            run/*.json
+            run/*.jsonl
+            run/config/config.yaml
           if-no-files-found: ignore
-          retention-days: 7
+          retention-days: 14
 
-  # Eigener Job, nur er darf Issues anlegen.
+      - name: Screenshots sichern
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: screens
+          path: screens
+          if-no-files-found: ignore
+          retention-days: 14
+
+  # Eigener Job, nur er darf Issues anlegen. Nur für den nächtlichen Lauf.
   melden:
     needs: ende-zu-ende
-    if: failure()
+    if: failure() && github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       issues: write

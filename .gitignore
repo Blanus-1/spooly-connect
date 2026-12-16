@@ -11,3 +11,8 @@
 # Lokale Testdaten
 *.log
 /data/
+
+# Ende-zu-Ende-Lauf
+/bin/
+/run/
+/screens/
