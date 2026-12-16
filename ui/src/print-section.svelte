@@ -61,6 +61,8 @@
 
   $effect(() => {
     void daten.placement.ensure(15_000);
+    // "Andere Spule wählen" braucht die Liste der Spulen.
+    void daten.spools.ensure(30_000);
   });
 
   const selected = $derived(dialog.selected);

@@ -146,8 +146,11 @@ async function druckdialog(context) {
     await page.getByRole('checkbox').nth(1).click({ timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(2500);
     await page.screenshot({ path: path.join(out, 'druckdialog-4-mk4s.png') }).catch(() => {});
+    await page.getByText('MK4S E2EMMU-0000').last().scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {});
+    await page.waitForTimeout(500);
+    await page.screenshot({ path: path.join(out, 'druckdialog-5-mk4s-gruppe.png') }).catch(() => {});
     await page.getByRole('button', { name: 'Choose another spool' }).first().click({ timeout: 5000 });
-    await page.getByText('Spool for Slot').first().waitFor({ timeout: 8000 });
+    await page.getByText(/Spool for (Slot|Tool)/).first().waitFor({ timeout: 8000 });
     await page.waitForTimeout(1500);
   } catch (e) {
     notiz.fehler.push(String(e.message).slice(0, 400));
