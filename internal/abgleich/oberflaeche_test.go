@@ -3,6 +3,7 @@ package abgleich
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"testing"
 	"time"
 
@@ -55,5 +56,33 @@ func TestJobKenntNurDenLaufenden(t *testing.T) {
 	b.app.jobEnde(ctx, "device-1", wire.JobSettled{JobID: "j1", Path: "/usb/box.bgcode", Started: time.Unix(1765700000, 0), Ended: time.Unix(1765706000, 0), Outcome: "finished"})
 	if _, ok := b.app.Job("j1"); ok {
 		t.Error("beendeter Druck wird als laufend gemeldet")
+	}
+}
+
+func TestPlanAmStartErscheintBeimLaufendenDruck(t *testing.T) {
+	m := einKopf()
+	m["/state"] = "PRINTING"
+	m["/job/path"] = "/local/box.bgcode"
+	m["/job/progress"] = 10.0
+	m["/job/time_remaining"] = 600
+	b := neueApp(t, m)
+	b.host.plan = &wire.PrintInfo{Filaments: []wire.PlanFilament{{Index: 0, FilamentG: 12.5}}}
+
+	s := wire.JobStarted{JobID: "j1", Path: "/local/box.bgcode"}
+	b.app.jobBeginn("device-1", s)
+	b.app.planMerken(context.Background(), "device-1", s)
+	if g := b.app.Geraete()[0]; g.Print == nil || g.Print.Planned == nil || *g.Print.Planned != 12.5 {
+		t.Errorf("Plan fehlt: %+v", g.Print)
+	}
+
+	// Liegt die Datei auf dem Drucker, kennt Spooly den Bedarf nicht, und das Fehlschlagen zählt nicht mit.
+	b2 := neueApp(t, m)
+	b2.host.planFehl = errors.New("nicht in einem Speicher")
+	b2.app.jobBeginn("device-1", s)
+	for range 5 {
+		b2.app.planMerken(context.Background(), "device-1", s)
+	}
+	if g := b2.app.Geraete()[0]; g.Print == nil || g.Print.Planned != nil || b2.app.planFehler != 0 {
+		t.Errorf("ohne Plan: %+v, Fehlversuche %d", g.Print, b2.app.planFehler)
 	}
 }
