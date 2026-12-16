@@ -32,6 +32,11 @@ type Server struct {
 	zuordnung  map[string]string
 	geleert    map[string]bool
 	drucke     []*druck
+	spulen     []spule
+	abo        kontoZustand
+	aufgaben   []*aufgabe
+	aenderung  map[int]*wartungsAenderung
+	zaehler    int
 }
 
 // drucker ist ein angemeldeter Drucker, Koepfe der zuletzt gemeldete Stand.
@@ -62,22 +67,20 @@ type anteil struct {
 }
 
 type spule struct {
-	ID         string  `json:"id"`
-	Number     int     `json:"number"`
-	Title      string  `json:"title"`
-	Hersteller string  `json:"manufacturer"`
-	Material   string  `json:"material"`
-	Finish     *string `json:"finish"`
-	Farbe      string  `json:"color_hex"`
-	Farbname   string  `json:"color_name"`
-	Rest       float64 `json:"remaining_grams"`
-	Groesse    float64 `json:"spool_size_grams"`
-	Ort        string  `json:"location"`
-}
-
-var spulen = []spule{
-	{ID: "sp_48", Number: 48, Title: "Prusament PLA Galaxy Black", Hersteller: "Prusament", Material: "PLA", Farbe: "#2B2B2B", Farbname: "Galaxy Black", Rest: 612.5, Groesse: 1000, Ort: "Regal oben"},
-	{ID: "sp_51", Number: 51, Title: "Prusament PETG Orange", Hersteller: "Prusament", Material: "PETG", Farbe: "#FF8000", Farbname: "Orange", Rest: 842, Groesse: 1000, Ort: "Regal oben"},
+	ID           string   `json:"id"`
+	Number       int      `json:"number"`
+	Title        string   `json:"title"`
+	Hersteller   string   `json:"manufacturer"`
+	Material     string   `json:"material"`
+	Finish       *string  `json:"finish"`
+	Farbe        string   `json:"color_hex"`
+	Farbname     string   `json:"color_name"`
+	Rest         float64  `json:"remaining_grams"`
+	Groesse      float64  `json:"spool_size_grams"`
+	Ort          string   `json:"location"`
+	FillLevel    *string  `json:"fill_level"`
+	LabelPrinted bool     `json:"label_printed"`
+	Preis        *float64 `json:"price"`
 }
 
 // New legt einen leeren Server an. Ins Protokoll kommt je Anfrage mit
@@ -95,6 +98,9 @@ func New(protokoll io.Writer) *Server {
 		drucker:    map[string]*drucker{},
 		zuordnung:  map[string]string{},
 		geleert:    map[string]bool{},
+		spulen:     startSpulen(),
+		abo:        kontoZustand{Plan: "pro", Limit: 20},
+		aenderung:  map[int]*wartungsAenderung{},
 	}
 }
 
@@ -118,6 +124,12 @@ func (s *Server) Handler() http.Handler {
 	m.HandleFunc("PUT /api/v1/slots/{id}", s.auth(s.slotSetzen))
 	m.HandleFunc("DELETE /api/v1/slots/{id}", s.auth(s.slotLeeren))
 	m.HandleFunc("POST /api/v1/import/prusa-materials", s.auth(s.uebernahme))
+	m.HandleFunc("POST /api/v1/spools", s.auth(s.spuleAnlegen))
+	m.HandleFunc("GET /api/v1/statistics", s.auth(s.statistik))
+	m.HandleFunc("GET /api/v1/maintenance", s.auth(s.wartung))
+	m.HandleFunc("POST /api/v1/maintenance/tasks/{id}/complete", s.auth(s.erledigt))
+	m.HandleFunc("POST "+lan+"/changes/{id}/undo", s.auth(s.rueckgaengig))
+	m.HandleFunc("POST /fake/konto", s.kontoSetzen)
 	return s.protokollieren(m)
 }
 
@@ -137,7 +149,7 @@ func (s *Server) protokollieren(next http.Handler) http.Handler {
 		r.Body = io.NopCloser(bytes.NewReader(roh))
 		mw := &mitStatus{ResponseWriter: w, status: http.StatusOK}
 		next.ServeHTTP(mw, r)
-		if r.Method == http.MethodGet {
+		if r.Method == http.MethodGet || strings.HasPrefix(r.URL.Path, "/fake/") {
 			return
 		}
 		zeile := map[string]any{"zeit": time.Now().UTC().Format(time.RFC3339Nano), "methode": r.Method, "pfad": r.URL.Path, "status": mw.status}
@@ -252,6 +264,7 @@ func (s *Server) anmelden(w http.ResponseWriter, r *http.Request) {
 		status = "neu"
 		d = &drucker{Key: in.Key, ID: "lan_" + in.Key[:10]}
 		s.drucker[in.Key] = d
+		s.wartungAnlegen(d, in.Model)
 	}
 	d.Name, d.Model, d.Serial = in.Name, in.Model, in.Serial
 	schreibe(w, http.StatusOK, map[string]string{"printer_id": d.ID, "status": status})
@@ -302,8 +315,8 @@ func (s *Server) stand(w http.ResponseWriter, r *http.Request) {
 	d.Koepfe = in.HeadsState
 	for i, k := range d.Koepfe {
 		id := slotID(d, i+1)
-		if i < len(spulen) && k.Exist && s.zuordnung[id] == "" && !s.geleert[id] {
-			s.zuordnung[id] = spulen[i].ID
+		if i < 2 && k.Exist && s.zuordnung[id] == "" && !s.geleert[id] {
+			s.zuordnung[id] = s.spulen[i].ID
 		}
 	}
 
@@ -360,10 +373,11 @@ func (s *Server) entfernen(w http.ResponseWriter, r *http.Request) {
 	schreibe(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
-func spuleVon(id string) *spule {
-	for i := range spulen {
-		if spulen[i].ID == id {
-			return &spulen[i]
+// spuleVon sucht eine Spule. Wer sie aufruft, hält die Sperre.
+func (s *Server) spuleVon(id string) *spule {
+	for i := range s.spulen {
+		if s.spulen[i].ID == id {
+			return &s.spulen[i]
 		}
 	}
 	return nil
@@ -382,13 +396,13 @@ func (s *Server) plaetze(w http.ResponseWriter, r *http.Request) {
 	for i, k := range d.Koepfe {
 		id := slotID(d, i+1)
 		z := map[string]any{"platz": i + 1, "slot_id": id, "zustand": "leer", "spool": nil, "quelle": nil}
-		if sp := spuleVon(s.zuordnung[id]); sp != nil {
+		if sp := s.spuleVon(s.zuordnung[id]); sp != nil {
 			z["zustand"] = "zugeordnet"
 			z["quelle"] = "zugeordnet"
 			if k.TagUID != "" {
 				z["quelle"] = "nfc"
 			}
-			z["spool"] = map[string]any{"id": sp.ID, "number": sp.Number, "title": sp.Title, "material": sp.Material, "color_hex": sp.Farbe, "remaining_grams": sp.Rest}
+			z["spool"] = map[string]any{"id": sp.ID, "number": sp.Number, "title": sp.Title, "material": sp.Material, "color_hex": sp.Farbe, "remaining_grams": sp.Rest, "fill_level": sp.stufe()}
 		} else if k.Exist {
 			z["zustand"] = "unbekannt"
 		}
@@ -400,9 +414,12 @@ func (s *Server) plaetze(w http.ResponseWriter, r *http.Request) {
 func (s *Server) anteile(d *drucker, p *druck) []map[string]any {
 	out := []map[string]any{}
 	for _, a := range p.Anteile {
-		e := map[string]any{"id": nil, "number": nil, "title": "Nicht zugeordnet", "grams": a.Gramm}
-		if sp := spuleVon(s.zuordnung[slotID(d, a.Platz)]); sp != nil {
+		e := map[string]any{"id": nil, "number": nil, "title": "Nicht zugeordnet", "grams": a.Gramm, "cost": nil}
+		if sp := s.spuleVon(s.zuordnung[slotID(d, a.Platz)]); sp != nil {
 			e["id"], e["number"], e["title"] = sp.ID, sp.Number, sp.Title
+			if k := s.kosten(sp, a.Gramm); k != nil {
+				e["cost"] = *k
+			}
 		}
 		out = append(out, e)
 	}
@@ -421,7 +438,7 @@ func (s *Server) auftraege(w http.ResponseWriter, r *http.Request) {
 	liste := []map[string]any{}
 	for _, id := range strings.Split(r.URL.Query().Get("ids"), ",") {
 		if p := s.druckVon(d.Key, id); p != nil {
-			liste = append(liste, map[string]any{"job_id": p.JobID, "print_id": p.ID, "status": p.Status, "grams": p.Gramm, "gemessen": p.Gemessen, "offen": false, "spools": s.anteile(d, p)})
+			liste = append(liste, map[string]any{"job_id": p.JobID, "print_id": p.ID, "status": p.Status, "grams": p.Gramm, "gemessen": p.Gemessen, "offen": false, "spools": s.anteile(d, p), "cost": s.druckKosten(d, p), "currency": waehrung})
 		}
 	}
 	schreibe(w, http.StatusOK, map[string]any{"prints": liste})
@@ -429,11 +446,21 @@ func (s *Server) auftraege(w http.ResponseWriter, r *http.Request) {
 
 // 6c
 func (s *Server) konto(w http.ResponseWriter, _ *http.Request) {
-	schreibe(w, http.StatusOK, map[string]string{"email_hint": "te•••••@example.com", "plan": "pro"})
+	s.mu.Lock()
+	plan := s.abo.Plan
+	s.mu.Unlock()
+	schreibe(w, http.StatusOK, map[string]string{"email_hint": "te•••••@example.com", "plan": plan})
 }
 
 func (s *Server) spulenListe(w http.ResponseWriter, _ *http.Request) {
-	schreibe(w, http.StatusOK, map[string]any{"items": spulen, "total": len(spulen)})
+	s.mu.Lock()
+	liste := make([]spule, len(s.spulen))
+	for i, sp := range s.spulen {
+		sp.FillLevel = sp.stufe()
+		liste[i] = sp
+	}
+	s.mu.Unlock()
+	schreibe(w, http.StatusOK, map[string]any{"items": liste, "total": len(liste)})
 }
 
 func (s *Server) druckListe(w http.ResponseWriter, _ *http.Request) {
@@ -457,14 +484,14 @@ func (s *Server) slotSetzen(w http.ResponseWriter, r *http.Request) {
 	var in struct {
 		SpoolID string `json:"spool_id"`
 	}
-	if json.NewDecoder(r.Body).Decode(&in) != nil || spuleVon(in.SpoolID) == nil {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if json.NewDecoder(r.Body).Decode(&in) != nil || s.spuleVon(in.SpoolID) == nil {
 		fehler(w, http.StatusNotFound, "not_found", "Spule unbekannt")
 		return
 	}
-	s.mu.Lock()
 	s.zuordnung[r.PathValue("id")] = in.SpoolID
 	delete(s.geleert, r.PathValue("id"))
-	s.mu.Unlock()
 	schreibe(w, http.StatusOK, map[string]bool{"ok": true})
 }
 
