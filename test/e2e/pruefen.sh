@@ -19,7 +19,7 @@ fi
 if [ -n "${mmu}" ]; then
   ok "MK4S angemeldet (Schlüssel ${mmu})"
 else
-  echo "::warning::MK4S mit MMU3 nicht angemeldet"
+  schlecht "MK4S mit MMU3 nicht angemeldet"
 fi
 
 # 2. Stand mit heads_state und tag_uid beim Core One
@@ -37,14 +37,14 @@ else
   schlecht "Kein beendeter Druck mit gemessenen Gramm vom Core One"
 fi
 
-# 4. MMU3: fünf Plätze und ein Druck (zunächst nur Hinweis)
+# 4. MMU3: fünf Plätze und ein Druck
 if [ -n "${mmu}" ]; then
   if protokoll | jq -e --arg k "${mmu}" '[.[] | select(.pfad | endswith("/printers/" + $k + "/state")) | .body.heads_state | length] | any(. == 5)' > /dev/null; then
     ok "MK4S meldet fünf Plätze"
   else
-    echo "::warning::MK4S meldet keine fünf Plätze"
+    schlecht "MK4S meldet keine fünf Plätze"
   fi
-  gemessener_druck "${mmu}" && ok "MK4S mit gemessenem Druck" || echo "::warning::MK4S ohne gemessenen Druck"
+  if gemessener_druck "${mmu}"; then ok "MK4S mit gemessenem Druck"; else schlecht "MK4S ohne gemessenen Druck"; fi
 fi
 
 # 5. Die Routen des Moduls lesen aus Fake-Spooly (Abschnitt 6 und API v1)

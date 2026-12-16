@@ -80,7 +80,7 @@ async function seite(page, name, pfad, warteText) {
 
       const page = await context.newPage();
       const k = `${thema}-${g.name}`;
-      await seite(page, `${k}-einstellungen`, `/settings/extensions/${ns}/${ns}.connect`, 'Spooly');
+      await seite(page, `${k}-einstellungen`, `/settings/extensions/${ns}/${ns}.connect`, /Connect(ed)? to Spooly/);
       if (core) await seite(page, `${k}-drucker-core`, `/printers/${core.id}/${ns}.spooly`, '#48');
       if (mmu) await seite(page, `${k}-drucker-mmu`, `/printers/${mmu.id}/${ns}.spooly`);
       await seite(page, `${k}-jobs`, '/jobs', 'tangle');
