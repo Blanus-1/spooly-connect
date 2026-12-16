@@ -30,7 +30,7 @@ function drucker(baum, liste = []) {
 }
 
 // danach läuft nach dem Laden und vor dem Bild, etwa um einen Dialog zu öffnen.
-async function seite(page, name, pfad, warteText, danach) {
+async function seite(page, name, pfad, warteText, danach, scroll) {
   const eintrag = { name, pfad, fehler: [] };
   const fehler = (m) => eintrag.fehler.push(m);
   const onConsole = (m) => m.type() === 'error' && fehler('console: ' + m.text());
@@ -56,8 +56,12 @@ async function seite(page, name, pfad, warteText, danach) {
         fehler('danach: ' + String(e.message).slice(0, 300));
       }
     }
+    if (scroll) {
+      await page.getByText(scroll).first().scrollIntoViewIfNeeded({ timeout: 4000 }).catch(() => {});
+      await page.waitForTimeout(500);
+    }
     eintrag.text = (await page.locator('body').innerText()).slice(0, 4000);
-    await page.screenshot({ path: path.join(out, `${name}.png`) });
+    await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true });
   } catch (e) {
     fehler('Ausnahme: ' + e.message);
   } finally {
@@ -113,6 +117,7 @@ G1 X10 Y10 F3000
 async function druckdialog(context) {
   const page = await context.newPage();
   const notiz = { name: 'druckdialog-notiz', fehler: [] };
+  const bild = async (n) => page.screenshot({ path: path.join(out, `druckdialog-${n}.png`) }).catch(() => {});
   try {
     const liste = await (await context.request.get(base + '/api/v1/storages')).text();
     notiz.speicher = liste.slice(0, 600);
@@ -125,12 +130,19 @@ async function druckdialog(context) {
     notiz.upload = put.status();
     const stat = await context.request.get(`${base}/api/v1/storages/${speicher}/stat?path=e2e/lampenschirm.gcode`);
     notiz.stat = (await stat.text()).slice(0, 800);
-    await page.goto(`${base}/storage/${speicher}/e2e/lampenschirm.gcode`, { waitUntil: 'domcontentloaded' });
+    await page.goto(`${base}/storage`, { waitUntil: 'domcontentloaded' });
     await page.waitForTimeout(3000);
-    await page.getByRole('button', { name: /^Print/ }).first().click({ timeout: 8000 });
-    await page.getByText('Does the spool last?').first().waitFor({ timeout: 8000 });
-    const haken = page.getByRole('checkbox').first();
-    await haken.click({ timeout: 5000 }).catch(() => {});
+    await bild('1-speicher');
+    await page.getByText('e2e', { exact: true }).first().click({ timeout: 8000 });
+    await page.waitForTimeout(1500);
+    await bild('2-ordner');
+    await page.getByText('lampenschirm.gcode').first().click({ timeout: 8000 });
+    await page.waitForTimeout(2500);
+    notiz.url = page.url();
+    await bild('3-datei');
+    await page.getByRole('button', { name: /print/i }).first().click({ timeout: 8000 });
+    await page.getByText('Does the spool last?').first().waitFor({ timeout: 10000 });
+    await page.getByRole('checkbox').first().click({ timeout: 5000 }).catch(() => {});
     await page.waitForTimeout(2500);
   } catch (e) {
     notiz.fehler.push(String(e.message).slice(0, 400));
@@ -163,13 +175,13 @@ async function druckdialog(context) {
       if (core) await seite(page, `${k}-drucker-core`, `/printers/${core.id}/${ns}.spooly`, '#48');
       if (mmu) {
         await seite(page, `${k}-drucker-mmu`, `/printers/${mmu.id}/${ns}.spooly`, '#61');
-        await seite(page, `${k}-drucker-mmu-wartung`, `/printers/${mmu.id}`, 'Riemen spannen');
+        await seite(page, `${k}-drucker-mmu-wartung`, `/printers/${mmu.id}`, 'Riemen spannen', undefined, /Print hours/);
         await seite(page, `${k}-dialog-spule-waehlen`, `/printers/${mmu.id}/${ns}.spooly`, '#63', async (p) => {
           await p.getByRole('button', { name: /#63/ }).first().click();
           await p.getByRole('dialog').getByText('Now in Slot 3').waitFor({ timeout: 8000 });
         });
       }
-      if (core) await seite(page, `${k}-drucker-core-wartung`, `/printers/${core.id}`, /no maintenance plan/);
+      if (core) await seite(page, `${k}-drucker-core-wartung`, `/printers/${core.id}`, /no maintenance plan/, undefined, /no maintenance plan/);
       await seite(page, `${k}-druckerliste`, '/printers', /spools? low/);
       await seite(page, `${k}-jobs`, '/jobs', 'tangle');
       for (const n of [0, 1]) {
@@ -177,7 +189,7 @@ async function druckdialog(context) {
           await p.getByText('tangle.bgcode').nth(n).click();
           await p.getByText('Print again').first().waitFor({ timeout: 10000 }).catch(() => {});
           await p.waitForTimeout(2500);
-        });
+        }, /measured|planned/);
       }
       await seite(page, `${k}-seite`, `/m/${ns}/spooly`, '#48');
       await seite(page, `${k}-dashboard`, '/', '#60');

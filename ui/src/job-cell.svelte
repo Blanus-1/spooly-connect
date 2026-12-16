@@ -99,7 +99,7 @@
   <Skeleton class="h-4 w-20" />
 {:else if job.state === 'measured' || job.state === 'running'}
   <span class="inline-flex flex-col gap-0.5">
-    <span class="inline-flex items-center gap-1.5 text-sm whitespace-nowrap tabular-nums">
+    <span class="inline-flex items-center gap-1.5 text-sm tabular-nums">
       {@render marks()}
       <span>
         {#if job.state === 'running'}<span class="text-muted-foreground">{t('job.sofar')}</span>{' '}{/if}{grams(job.grams ?? 0)}
@@ -111,7 +111,7 @@
   </span>
 {:else if job.state === 'estimated'}
   <span class="inline-flex flex-col gap-0.5">
-    <span class="inline-flex items-center gap-1.5 text-sm whitespace-nowrap text-muted-foreground tabular-nums">
+    <span class="inline-flex items-center gap-1.5 text-sm text-muted-foreground tabular-nums">
       {@render marks()}
       {t('job.planned', { grams: grams(job.grams ?? 0) })}{#if costText}{' '}·{' '}{costText}{/if}
     </span>

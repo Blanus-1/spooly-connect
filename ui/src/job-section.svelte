@@ -129,7 +129,7 @@
                   <span class="text-xs whitespace-nowrap tabular-nums text-muted-foreground"
                     >{approx}{money(s.cost, job.currency)}</span
                   >
-                {:else}
+                {:else if s.id}
                   <span class="text-xs font-semibold text-warning-text dark:text-warning"
                     >{t('job.priceMissing')}</span
                   >

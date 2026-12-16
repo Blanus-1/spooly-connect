@@ -274,7 +274,7 @@
             onPick={(key: string | undefined) => (color = key)}
             label={t('new.color')}
             size="md"
-            class="gap-2.5"
+            class="gap-2.5 **:data-[slot=swatch]:size-9 pointer-coarse:**:data-[slot=swatch]:size-11"
           />
           <span class="text-xs text-muted-foreground">
             {color ? t(`swatch.${color}`) : t('new.colorHint')}

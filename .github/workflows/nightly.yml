@@ -129,6 +129,12 @@ jobs:
                 type: xbuddy
                 config:
                   mode: none
+          resources:
+            storage:
+              local:
+                type: filesystem
+                config:
+                  root: ./storage
           YAML
           test/e2e/server.sh start
           curl -fsS -X POST "http://$CONNECT_ADDR/api/v1/setup" -H 'content-type: application/json' \
