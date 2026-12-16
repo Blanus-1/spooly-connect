@@ -61,7 +61,7 @@ async function seite(page, name, pfad, warteText, danach, scroll) {
       await page.waitForTimeout(500);
     }
     eintrag.text = (await page.locator('body').innerText()).slice(0, 4000);
-    await page.screenshot({ path: path.join(out, `${name}.png`), fullPage: true });
+    await page.screenshot({ path: path.join(out, `${name}.png`) });
   } catch (e) {
     fehler('Ausnahme: ' + e.message);
   } finally {
