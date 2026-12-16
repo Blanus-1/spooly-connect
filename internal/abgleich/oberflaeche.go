@@ -42,6 +42,7 @@ type DruckInfo struct {
 	RemainMinutes int64    `json:"remain_minutes"`
 	Active        int      `json:"active,omitempty"`
 	Grams         *float64 `json:"grams,omitempty"`
+	Planned       *float64 `json:"planned,omitempty"`
 }
 
 // Geraete listet die bekannten Drucker nach Name.
@@ -81,6 +82,13 @@ func (a *App) Geraete() []GeraetInfo {
 		}
 		if l := baueLive(m.Dev, plaetze); l != nil && l.State == "printing" {
 			info.Print = &DruckInfo{File: l.Filename, Progress: l.Progress, RemainMinutes: l.RemainMinutes, Active: l.ActiveHead}
+			if g.Lauf != nil && len(g.Lauf.Plan) > 0 {
+				var summe float64
+				for _, gramm := range g.Lauf.Plan {
+					summe += gramm
+				}
+				info.Print.Planned = &summe
+			}
 			if g.Lauf != nil {
 				for _, ms := range g.Lauf.Ende(plaetze, nil) {
 					if ms.Platz == l.ActiveHead {

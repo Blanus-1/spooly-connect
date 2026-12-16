@@ -73,6 +73,11 @@ func problem(status int, code, detail string) antwort {
 	return jsonAntwort(status, map[string]any{"code": code, "status": status, "title": "Spooly request failed", "detail": detail})
 }
 
+// problemMit trägt zusätzlich params, die der Client als ApiError.params liest.
+func problemMit(status int, code, detail string, params map[string]any) antwort {
+	return jsonAntwort(status, map[string]any{"code": code, "status": status, "title": "Spooly request failed", "detail": detail, "params": params})
+}
+
 // fehler übersetzt einen Fehler der Spooly-API (Vertrag Abschnitt 5). Ein 401
 // geben wir nie weiter: Connect würde darin das Ende der Sitzung lesen.
 func fehler(err error) antwort {
@@ -92,6 +97,9 @@ func fehler(err error) antwort {
 		code := api.Code
 		if code == "" {
 			code = "spooly_error"
+		}
+		if api.Limit > 0 {
+			return problemMit(api.Status, code, api.Message, map[string]any{"limit": api.Limit, "current": api.Aktuell})
 		}
 		return problem(api.Status, code, api.Message)
 	}
@@ -115,17 +123,19 @@ func (d *dienst) konto(ctx context.Context, m Modul, _ anfrage) antwort {
 }
 
 type spuleAnsicht struct {
-	ID        string   `json:"id"`
-	Number    *int     `json:"number"`
-	Title     string   `json:"title"`
-	Material  string   `json:"material,omitempty"`
-	Brand     string   `json:"brand,omitempty"`
-	Color     string   `json:"color,omitempty"`
-	ColorName string   `json:"color_name,omitempty"`
-	Finish    string   `json:"finish,omitempty"`
-	Remaining *float64 `json:"remaining_g"`
-	Full      *float64 `json:"full_g"`
-	Location  string   `json:"location,omitempty"`
+	ID           string   `json:"id"`
+	Number       *int     `json:"number"`
+	Title        string   `json:"title"`
+	Material     string   `json:"material,omitempty"`
+	Brand        string   `json:"brand,omitempty"`
+	Color        string   `json:"color,omitempty"`
+	ColorName    string   `json:"color_name,omitempty"`
+	Finish       string   `json:"finish,omitempty"`
+	Remaining    *float64 `json:"remaining_g"`
+	Full         *float64 `json:"full_g"`
+	Location     string   `json:"location,omitempty"`
+	FillLevel    string   `json:"fill_level,omitempty"`
+	LabelPrinted bool     `json:"label_printed"`
 }
 
 func (d *dienst) spulenListe(ctx context.Context, m Modul) ([]spooly.Spule, error) {
@@ -140,17 +150,19 @@ func (d *dienst) spulen(ctx context.Context, m Modul, _ anfrage) antwort {
 	out := make([]spuleAnsicht, 0, len(liste))
 	for _, s := range liste {
 		out = append(out, spuleAnsicht{
-			ID:        s.ID,
-			Number:    s.Number,
-			Title:     s.Title,
-			Material:  deref(s.Material),
-			Brand:     deref(s.Manufacturer),
-			Color:     deref(s.ColorHex),
-			ColorName: deref(s.ColorName),
-			Finish:    deref(s.Finish),
-			Remaining: s.RemainingGrams,
-			Full:      s.SpoolSizeGrams,
-			Location:  deref(s.Location),
+			ID:           s.ID,
+			Number:       s.Number,
+			Title:        s.Title,
+			Material:     deref(s.Material),
+			Brand:        deref(s.Manufacturer),
+			Color:        deref(s.ColorHex),
+			ColorName:    deref(s.ColorName),
+			Finish:       deref(s.Finish),
+			Remaining:    s.RemainingGrams,
+			Full:         s.SpoolSizeGrams,
+			Location:     deref(s.Location),
+			FillLevel:    deref(s.FillLevel),
+			LabelPrinted: s.LabelPrinted,
 		})
 	}
 	return jsonAntwort(http.StatusOK, map[string]any{"spools": out, "recent": d.zuletzt(ctx, m)})
@@ -177,11 +189,13 @@ func (d *dienst) zuletzt(ctx context.Context, m Modul) []string {
 }
 
 type spuleKurz struct {
-	ID       string `json:"id"`
-	Number   *int   `json:"number"`
-	Title    string `json:"title"`
-	Material string `json:"material,omitempty"`
-	Color    string `json:"color,omitempty"`
+	ID        string   `json:"id"`
+	Number    *int     `json:"number"`
+	Title     string   `json:"title"`
+	Material  string   `json:"material,omitempty"`
+	Color     string   `json:"color,omitempty"`
+	Remaining *float64 `json:"remaining_g"`
+	FillLevel string   `json:"fill_level,omitempty"`
 }
 
 type platzAnsicht struct {
@@ -232,7 +246,7 @@ func ansicht(g abgleich.GeraetInfo, pl spooly.Plaetze) druckerAnsicht {
 				s := pl.Slots[i]
 				pa.SlotID = s.SlotID
 				if s.Spool != nil {
-					pa.Spool = &spuleKurz{ID: s.Spool.ID, Number: s.Spool.Number, Title: s.Spool.Title, Material: deref(s.Spool.Material), Color: deref(s.Spool.ColorHex)}
+					pa.Spool = &spuleKurz{ID: s.Spool.ID, Number: s.Spool.Number, Title: s.Spool.Title, Material: deref(s.Spool.Material), Color: deref(s.Spool.ColorHex), Remaining: s.Spool.RemainingGrams, FillLevel: deref(s.Spool.FillLevel)}
 				}
 			}
 		}
@@ -336,19 +350,26 @@ func (d *dienst) leeren(ctx context.Context, m Modul, req anfrage) antwort {
 }
 
 type jobSpule struct {
-	ID     string  `json:"id,omitempty"`
-	Number *int    `json:"number"`
-	Title  string  `json:"title"`
-	Color  string  `json:"color,omitempty"`
-	Grams  float64 `json:"grams"`
+	ID       string   `json:"id,omitempty"`
+	Number   *int     `json:"number"`
+	Title    string   `json:"title"`
+	Color    string   `json:"color,omitempty"`
+	Material string   `json:"material,omitempty"`
+	Grams    float64  `json:"grams"`
+	Cost     *float64 `json:"cost"`
 }
 
-// jobAnsicht ist, was die Spalte "Spooly" je Druck zeigt. state ist measured,
-// estimated, running, open oder unknown.
+// jobAnsicht ist, was die Spalte "Spooly" und die Seite eines Drucks je Druck
+// zeigen. state ist measured, estimated, running, open oder unknown. Kosten
+// kennt Spooly nur mit Pro und mit Preis.
 type jobAnsicht struct {
-	State  string     `json:"state"`
-	Grams  float64    `json:"grams,omitempty"`
-	Spools []jobSpule `json:"spools,omitempty"`
+	State    string     `json:"state"`
+	Grams    float64    `json:"grams,omitempty"`
+	Spools   []jobSpule `json:"spools,omitempty"`
+	Cost     *float64   `json:"cost"`
+	Currency string     `json:"currency,omitempty"`
+	DeviceID string     `json:"device_id,omitempty"`
+	PrintID  string     `json:"print_id,omitempty"`
 }
 
 // maxJobs ist, wie viele Drucke eine Anfrage nachschlagen darf.
@@ -377,7 +398,7 @@ func (d *dienst) jobs(ctx context.Context, m Modul, req anfrage) antwort {
 			fertig = append(fertig, id)
 			continue
 		}
-		a := jobAnsicht{State: "running", Grams: info.Grams}
+		a := jobAnsicht{State: "running", Grams: info.Grams, DeviceID: info.DeviceID}
 		for _, g := range geraete {
 			if g.ID != info.DeviceID {
 				continue
@@ -385,7 +406,7 @@ func (d *dienst) jobs(ctx context.Context, m Modul, req anfrage) antwort {
 			pl, _ := d.plaetzeVon(ctx, m, g.Key)
 			for _, p := range pl.Slots {
 				if p.Platz == info.Slot && p.Spool != nil {
-					a.Spools = []jobSpule{{ID: p.Spool.ID, Number: p.Spool.Number, Title: p.Spool.Title, Color: deref(p.Spool.ColorHex), Grams: info.Grams}}
+					a.Spools = []jobSpule{{ID: p.Spool.ID, Number: p.Spool.Number, Title: p.Spool.Title, Color: deref(p.Spool.ColorHex), Material: deref(p.Spool.Material), Grams: info.Grams}}
 				}
 			}
 		}
@@ -397,42 +418,44 @@ func (d *dienst) jobs(ctx context.Context, m Modul, req anfrage) antwort {
 	if len(fertig) == 0 {
 		return jsonAntwort(http.StatusOK, map[string]any{"jobs": out})
 	}
-	var farben map[string]string
+	var spulen map[string]spooly.Spule
 	for _, g := range geraete {
 		drucke, err := m.Auftraege(ctx, g.Key, fertig)
 		if err != nil {
 			continue
 		}
-		if farben == nil {
-			farben = map[string]string{}
+		if spulen == nil {
+			spulen = map[string]spooly.Spule{}
 			if liste, err := d.spulenListe(ctx, m); err == nil {
 				for _, s := range liste {
-					farben[s.ID] = deref(s.ColorHex)
+					spulen[s.ID] = s
 				}
 			}
 		}
 		for _, dr := range drucke {
 			if _, gefragt := out[dr.JobID]; gefragt {
-				out[dr.JobID] = jobAus(dr, farben)
+				out[dr.JobID] = jobAus(dr, spulen, g.ID)
 			}
 		}
 	}
 	return jsonAntwort(http.StatusOK, map[string]any{"jobs": out})
 }
 
-// jobAus macht aus dem Druck in Spooly, was die Spalte zeigt.
-func jobAus(dr spooly.JobDruck, farben map[string]string) jobAnsicht {
-	a := jobAnsicht{State: "estimated", Grams: dr.Grams}
+// jobAus macht aus dem Druck in Spooly, was die Spalte zeigt. geraet ist der
+// Drucker in Connect, bei dem Spooly den Auftrag kennt.
+func jobAus(dr spooly.JobDruck, spulen map[string]spooly.Spule, geraet string) jobAnsicht {
+	a := jobAnsicht{State: "estimated", Grams: dr.Grams, Cost: dr.Cost, Currency: dr.Currency, DeviceID: geraet, PrintID: dr.PrintID}
 	switch {
 	case dr.Offen || len(dr.Spools) == 0:
-		return jobAnsicht{State: "open"}
+		return jobAnsicht{State: "open", DeviceID: geraet, PrintID: dr.PrintID}
 	case dr.Status == "printing" || dr.Status == "paused":
 		a.State = "running"
 	case dr.Gemessen:
 		a.State = "measured"
 	}
 	for _, s := range dr.Spools {
-		a.Spools = append(a.Spools, jobSpule{ID: deref(s.ID), Number: s.Number, Title: s.Title, Color: farben[deref(s.ID)], Grams: s.Grams})
+		sp := spulen[deref(s.ID)]
+		a.Spools = append(a.Spools, jobSpule{ID: deref(s.ID), Number: s.Number, Title: s.Title, Color: deref(sp.ColorHex), Material: deref(sp.Material), Grams: s.Grams, Cost: s.Cost})
 	}
 	return a
 }

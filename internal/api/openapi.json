@@ -430,6 +430,421 @@
           }
         }
       }
+    },
+    "/spulen/neu": {
+      "post": {
+        "operationId": "createSpool",
+        "summary": "Create a spool and put it in a slot",
+        "description": "Creates a spool in Spooly without an NFC tag and puts it in the slot, when a slot id is given. The size of the full spool is 1000 g, or the next 250 g step above the remaining weight. When only putting it in fails, the spool stays created and assigned is false.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "change_id",
+                    "assigned"
+                  ],
+                  "properties": {
+                    "change_id": {
+                      "type": "integer"
+                    },
+                    "assigned": {
+                      "type": "boolean"
+                    },
+                    "spool_id": {
+                      "type": "string"
+                    },
+                    "number": {
+                      "type": [
+                        "integer",
+                        "null"
+                      ]
+                    },
+                    "title": {
+                      "type": "string"
+                    },
+                    "assign_error": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example FILAMENT_LIMIT_REACHED (403, params.limit and params.current) when the free account is full, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "material",
+                  "color",
+                  "remaining_g"
+                ],
+                "properties": {
+                  "slot_id": {
+                    "type": "string"
+                  },
+                  "name": {
+                    "type": "string",
+                    "description": "Leave empty to let Spooly name it."
+                  },
+                  "material": {
+                    "type": "string"
+                  },
+                  "color": {
+                    "type": "string",
+                    "description": "#RRGGBB."
+                  },
+                  "remaining_g": {
+                    "type": "number",
+                    "description": "Greater than 0, at most 5000."
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/karte": {
+      "get": {
+        "operationId": "getDashboardCard",
+        "summary": "Data of the dashboard card",
+        "description": "Returns the spools that run low, the emptiest first (at most three, low_count counts all), and the use of the current month. The dashboard card reads it once when it is drawn.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spooly",
+                    "low",
+                    "low_count",
+                    "month"
+                  ],
+                  "properties": {
+                    "spooly": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "unpaired",
+                        "waiting",
+                        "reconnect",
+                        "not_enabled",
+                        "unreachable"
+                      ]
+                    },
+                    "low": {
+                      "type": "array",
+                      "items": {
+                        "type": "object",
+                        "required": [
+                          "id",
+                          "title",
+                          "remaining_g",
+                          "full_g",
+                          "fill_level"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "number": {
+                            "type": [
+                              "integer",
+                              "null"
+                            ]
+                          },
+                          "title": {
+                            "type": "string"
+                          },
+                          "color": {
+                            "type": "string"
+                          },
+                          "finish": {
+                            "type": "string"
+                          },
+                          "remaining_g": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "full_g": {
+                            "type": [
+                              "number",
+                              "null"
+                            ]
+                          },
+                          "fill_level": {
+                            "type": "string",
+                            "enum": [
+                              "low",
+                              "crit"
+                            ]
+                          }
+                        }
+                      }
+                    },
+                    "low_count": {
+                      "type": "integer"
+                    },
+                    "month": {
+                      "type": [
+                        "object",
+                        "null"
+                      ],
+                      "required": [
+                        "year",
+                        "month",
+                        "grams",
+                        "cost",
+                        "currency"
+                      ],
+                      "properties": {
+                        "year": {
+                          "type": "integer"
+                        },
+                        "month": {
+                          "type": "integer"
+                        },
+                        "grams": {
+                          "type": "number"
+                        },
+                        "cost": {
+                          "type": [
+                            "number",
+                            "null"
+                          ],
+                          "description": "Cost of the spools that have a price. Null when none has."
+                        },
+                        "currency": {
+                          "type": "string"
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example FILAMENT_LIMIT_REACHED (403, params.limit and params.current) when the free account is full, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/wartung": {
+      "get": {
+        "operationId": "listMaintenance",
+        "summary": "Maintenance of the printers",
+        "description": "Returns the open tasks of the maintenance book of Spooly for each printer, by the id of the printer in Connect: overdue first, then soon, then the rest. Snoozed tasks are left out.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "spooly",
+                    "printers"
+                  ],
+                  "properties": {
+                    "spooly": {
+                      "type": "string",
+                      "enum": [
+                        "ok",
+                        "unpaired",
+                        "waiting",
+                        "reconnect",
+                        "not_enabled",
+                        "unreachable"
+                      ]
+                    },
+                    "printers": {
+                      "type": "object",
+                      "additionalProperties": {
+                        "type": "object",
+                        "required": [
+                          "has_plan",
+                          "hours",
+                          "hours_confirmed",
+                          "tasks"
+                        ],
+                        "properties": {
+                          "has_plan": {
+                            "type": "boolean"
+                          },
+                          "hours": {
+                            "type": "number",
+                            "description": "Print hours Spooly counted."
+                          },
+                          "hours_confirmed": {
+                            "type": "boolean",
+                            "description": "Whether the person entered the total hours in Spooly."
+                          },
+                          "tasks": {
+                            "type": "array",
+                            "items": {
+                              "type": "object",
+                              "required": [
+                                "id",
+                                "name",
+                                "status",
+                                "metric",
+                                "interval",
+                                "remaining"
+                              ],
+                              "properties": {
+                                "id": {
+                                  "type": "string"
+                                },
+                                "name": {
+                                  "type": "string"
+                                },
+                                "status": {
+                                  "type": "string",
+                                  "enum": [
+                                    "due",
+                                    "soon",
+                                    "ok"
+                                  ]
+                                },
+                                "metric": {
+                                  "type": "string",
+                                  "description": "hours, prints, kg, days or print_days."
+                                },
+                                "interval": {
+                                  "type": "number"
+                                },
+                                "remaining": {
+                                  "type": "number",
+                                  "description": "Left in the unit of the metric, negative when overdue."
+                                }
+                              }
+                            }
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example FILAMENT_LIMIT_REACHED (403, params.limit and params.current) when the free account is full, and reconnect (409) when the pairing is gone."
+          }
+        }
+      }
+    },
+    "/wartung/erledigt": {
+      "post": {
+        "operationId": "completeMaintenance",
+        "summary": "Mark a maintenance task done",
+        "description": "Marks the task done with its default action. The change id lets the person undo it.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "change_id"
+                  ],
+                  "properties": {
+                    "change_id": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example FILAMENT_LIMIT_REACHED (403, params.limit and params.current) when the free account is full, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "task_id"
+                ],
+                "properties": {
+                  "task_id": {
+                    "type": "string"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/wartung/rueckgaengig": {
+      "post": {
+        "operationId": "undoChange",
+        "summary": "Undo a change",
+        "description": "Undoes a change this pairing made, such as a maintenance task marked done. Answers 409 not_undoable when it cannot be undone any more.",
+        "responses": {
+          "200": {
+            "description": "OK.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "required": [
+                    "ok"
+                  ],
+                  "properties": {
+                    "ok": {
+                      "type": "boolean"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "A problem document with the code of the refusal. Spooly's own codes pass through, for example FILAMENT_LIMIT_REACHED (403, params.limit and params.current) when the free account is full, and reconnect (409) when the pairing is gone."
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "change_id"
+                ],
+                "properties": {
+                  "change_id": {
+                    "type": "integer"
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -552,7 +967,8 @@
           "id",
           "title",
           "remaining_g",
-          "full_g"
+          "full_g",
+          "label_printed"
         ],
         "properties": {
           "id": {
@@ -599,6 +1015,18 @@
           },
           "location": {
             "type": "string"
+          },
+          "fill_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "crit"
+            ],
+            "description": "Left out when the spool has enough. low and crit are the warning levels of the Spooly account."
+          },
+          "label_printed": {
+            "type": "boolean",
+            "description": "Whether the label of the spool was printed in Spooly."
           }
         }
       },
@@ -626,6 +1054,20 @@
           },
           "color": {
             "type": "string"
+          },
+          "remaining_g": {
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "fill_level": {
+            "type": "string",
+            "enum": [
+              "low",
+              "crit"
+            ],
+            "description": "Left out when the spool has enough. low and crit are the warning levels of the Spooly account."
           }
         }
       },
@@ -743,6 +1185,10 @@
               "grams": {
                 "type": "number",
                 "description": "Grams the active slot used so far."
+              },
+              "planned": {
+                "type": "number",
+                "description": "Grams the file plans for all tools together. Left out when the file does not lie in a storage of this server."
               }
             }
           }
@@ -772,6 +1218,16 @@
           },
           "grams": {
             "type": "number"
+          },
+          "material": {
+            "type": "string"
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "This spool's share of the cost. Null without Pro, without a price or without a spool."
           }
         }
       },
@@ -799,6 +1255,24 @@
             "items": {
               "$ref": "#/components/schemas/JobSpool"
             }
+          },
+          "cost": {
+            "type": [
+              "number",
+              "null"
+            ],
+            "description": "Cost of the print in the currency of the account. Null without Pro, without a price or without a spool."
+          },
+          "currency": {
+            "type": "string"
+          },
+          "device_id": {
+            "type": "string",
+            "description": "The printer in Connect that printed it."
+          },
+          "print_id": {
+            "type": "string",
+            "description": "The print in Spooly."
           }
         }
       },

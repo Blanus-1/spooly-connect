@@ -152,3 +152,59 @@ func TestUebernehmen(t *testing.T) {
 		t.Errorf("Körper: %s", (*gesehen)[0].body)
 	}
 }
+
+func TestSpuleAnlegenUndLimit(t *testing.T) {
+	c, gesehen := datenServer(t, map[string][]string{"/api/v1/spools": {`{"change_id":7,"summary":"Spule angelegt","spool":{"id":"sp9","number":9,"title":"PLA Rot"}}`}})
+	a, err := c.SpuleAnlegen(context.Background(), NeueSpule{ColorHex: "#C0172F", Material: "PLA", SpoolSizeGrams: 1000, RemainingGrams: 250})
+	if err != nil || a.ChangeID != 7 || a.Spool == nil || a.Spool.ID != "sp9" {
+		t.Fatalf("anlegen: %+v, %v", a, err)
+	}
+	g := (*gesehen)[0]
+	if g.methode != "POST" || !strings.Contains(g.body, `"material":"PLA"`) || !strings.Contains(g.body, `"remaining_grams":250`) {
+		t.Errorf("Anfrage: %+v", g)
+	}
+
+	for _, body := range []string{
+		`{"detail":{"code":"FILAMENT_LIMIT_REACHED","message":"voll","current":20,"limit":20}}`,
+		`{"detail":{"code":"FILAMENT_LIMIT_REACHED","message":"voll","data":{"current":20,"limit":20}}}`,
+	} {
+		f := apiFehler(403, []byte(body))
+		if f.Code != "FILAMENT_LIMIT_REACHED" || f.Limit != 20 || f.Aktuell != 20 {
+			t.Errorf("Fehler: %+v", f)
+		}
+	}
+	if f := apiFehler(403, []byte(`{"detail":"nein"}`)); f.Limit != 0 {
+		t.Errorf("ohne Zahlen: %+v", f)
+	}
+}
+
+func TestWartungUndRueckgaengig(t *testing.T) {
+	c, gesehen := datenServer(t, map[string][]string{
+		"/api/v1/maintenance": {`{"printers":[{"printer_id":"lan_1","hours":214.5,"hours_confirmed":false}],"tasks":[{"id":"t1","printer_id":"lan_1","name":"Riemen spannen","status":"due","metric":"hours","interval":500,"remaining":-6,"snoozed_until":null}]}`},
+
+		"/api/v1/maintenance/tasks/t1/complete": {`{"change_id":11,"summary":"erledigt"}`},
+
+		"/api/v1/lan/prusa-connect/changes/11/undo": {`{"ok":true}`},
+
+		"/api/v1/statistics": {`{"currency":"EUR","grams":2140,"filament_cost":61.8}`},
+	})
+	ctx := context.Background()
+	w, err := c.Wartung(ctx)
+	if err != nil || len(w.Tasks) != 1 || w.Tasks[0].Remaining != -6 || w.Printers[0].Hours != 214.5 {
+		t.Fatalf("wartung: %+v, %v", w, err)
+	}
+	a, err := c.WartungErledigt(ctx, "t1")
+	if err != nil || a.ChangeID != 11 {
+		t.Fatalf("erledigt: %+v, %v", a, err)
+	}
+	if err := c.AenderungZurueck(ctx, a.ChangeID); err != nil {
+		t.Fatal(err)
+	}
+	s, err := c.Statistik(ctx, 2026, 12)
+	if err != nil || s.Grams != 2140 || s.Currency != "EUR" {
+		t.Fatalf("statistik: %+v, %v", s, err)
+	}
+	if g := (*gesehen)[3]; g.query != "year=2026&month=12" {
+		t.Errorf("Statistik-Anfrage: %+v", g)
+	}
+}

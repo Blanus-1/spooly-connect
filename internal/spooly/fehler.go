@@ -34,6 +34,9 @@ type APIFehler struct {
 	Status  int
 	Code    string
 	Message string
+	// Limit und Aktuell nennt Spooly bei FILAMENT_LIMIT_REACHED.
+	Limit   int
+	Aktuell int
 }
 
 func (e *APIFehler) Error() string {
@@ -75,7 +78,30 @@ func leseFehler(body []byte) (code, text string) {
 
 func apiFehler(status int, body []byte) *APIFehler {
 	code, text := leseFehler(body)
-	return &APIFehler{Status: status, Code: code, Message: text}
+	limit, aktuell := leseGrenzen(body)
+	return &APIFehler{Status: status, Code: code, Message: text, Limit: limit, Aktuell: aktuell}
+}
+
+// leseGrenzen holt die Zahlen des Gratis-Limits aus detail, direkt oder unter
+// detail.data (Vertrag Abschnitt 4).
+func leseGrenzen(body []byte) (limit, aktuell int) {
+	type zahlen struct {
+		Limit   int `json:"limit"`
+		Current int `json:"current"`
+	}
+	var h struct {
+		Detail struct {
+			zahlen
+			Data zahlen `json:"data"`
+		} `json:"detail"`
+	}
+	if json.Unmarshal(body, &h) != nil {
+		return 0, 0
+	}
+	if h.Detail.Limit > 0 {
+		return h.Detail.Limit, h.Detail.Current
+	}
+	return h.Detail.Data.Limit, h.Detail.Data.Current
 }
 
 // Klasse sagt, wie der Aufrufer auf einen Fehler reagieren soll (Vertrag

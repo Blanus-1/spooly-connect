@@ -29,6 +29,11 @@ type fake struct {
 	fehler      error
 	gesetzt     []string
 	uebernommen spooly.UebernahmeAnfrage
+	angelegt    []spooly.NeueSpule
+	statistik   spooly.Statistik
+	wartung     spooly.Wartung
+	erledigt    []string
+	zurueck     []int
 }
 
 func (f *fake) Status() abgleich.Status {
@@ -109,6 +114,31 @@ func (f *fake) Uebernehmen(_ context.Context, a spooly.UebernahmeAnfrage) (spool
 
 func (f *fake) Materials(context.Context, materials.Platz) (materials.Bestand, error) {
 	return f.bestand, f.matFehl
+}
+
+func (f *fake) SpuleAnlegen(_ context.Context, n spooly.NeueSpule) (spooly.Aenderung, error) {
+	f.angelegt = append(f.angelegt, n)
+	return spooly.Aenderung{ChangeID: 5, Spool: &spooly.PlatzSpule{ID: "neu1", Number: zahl(77), Title: n.Material}}, f.fehler
+}
+
+func (f *fake) Statistik(context.Context, int, int) (spooly.Statistik, error) {
+	f.aufrufe = append(f.aufrufe, "statistik")
+	return f.statistik, f.fehler
+}
+
+func (f *fake) Wartung(context.Context) (spooly.Wartung, error) {
+	f.aufrufe = append(f.aufrufe, "wartung")
+	return f.wartung, f.fehler
+}
+
+func (f *fake) WartungErledigt(_ context.Context, aufgabe string) (spooly.Aenderung, error) {
+	f.erledigt = append(f.erledigt, aufgabe)
+	return spooly.Aenderung{ChangeID: 9}, f.fehler
+}
+
+func (f *fake) AenderungZurueck(_ context.Context, id int) error {
+	f.zurueck = append(f.zurueck, id)
+	return f.fehler
 }
 
 func rufe(t *testing.T, h wire.Handler, methode, pfad string, extra ...string) antwort {
@@ -217,6 +247,11 @@ func TestOpenAPIBeschreibtJedeRoute(t *testing.T) {
 		{"/jobs", "get"},
 		{"/materials", "get"},
 		{"/uebernahme", "post"},
+		{"/spulen/neu", "post"},
+		{"/karte", "get"},
+		{"/wartung", "get"},
+		{"/wartung/erledigt", "post"},
+		{"/wartung/rueckgaengig", "post"},
 	}
 	for _, e := range erwartet {
 		pfad, methode := e.pfad, e.methode
@@ -533,5 +568,187 @@ func TestMaterialsUndUebernahme(t *testing.T) {
 	}
 	if a := rufe(t, h, "POST", "/uebernahme", "", `{}`); a.Status != 404 {
 		t.Errorf("Übernahme ohne Materials: %d", a.Status)
+	}
+}
+
+func TestSpuleNeuLegtAnUndSetztEin(t *testing.T) {
+	f := &fake{}
+	h := Serve(func() Modul { return f })
+
+	a := rufe(t, h, "POST", "/spulen/neu", "", `{"slot_id":"s3","name":" Galaxy ","material":"PLA","color":"#C0172F","remaining_g":250}`)
+	var r struct {
+		ChangeID int    `json:"change_id"`
+		Assigned bool   `json:"assigned"`
+		SpoolID  string `json:"spool_id"`
+		Number   int    `json:"number"`
+	}
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.ChangeID != 5 || !r.Assigned || r.SpoolID != "neu1" || r.Number != 77 {
+		t.Fatalf("neu: %d %s", a.Status, a.Body)
+	}
+	if len(f.angelegt) != 1 || f.angelegt[0].Name != "Galaxy" || f.angelegt[0].SpoolSizeGrams != 1000 || f.angelegt[0].RemainingGrams != 250 || f.angelegt[0].ColorHex != "#C0172F" {
+		t.Errorf("angelegt: %+v", f.angelegt)
+	}
+	if len(f.gesetzt) != 1 || f.gesetzt[0] != "s3=neu1" {
+		t.Errorf("gesetzt: %v", f.gesetzt)
+	}
+
+	// Ohne Platz bleibt es beim Anlegen, mehr als 1000 g ergibt eine größere Spule.
+	rufe(t, h, "POST", "/spulen/neu", "", `{"material":"PETG","color":"#2A7BD0","remaining_g":1200}`)
+	if len(f.angelegt) != 2 || f.angelegt[1].SpoolSizeGrams != 1250 || len(f.gesetzt) != 1 {
+		t.Errorf("ohne Platz: %+v %v", f.angelegt, f.gesetzt)
+	}
+
+	for _, body := range []string{`{"color":"#C0172F","remaining_g":5}`, `{"material":"PLA","color":"rot","remaining_g":5}`, `{"material":"PLA","color":"#C0172F","remaining_g":0}`, `{"material":"PLA","color":"#C0172F","remaining_g":5001}`, `kaputt`} {
+		if a := rufe(t, h, "POST", "/spulen/neu", "", body); a.Status != 400 {
+			t.Errorf("%s: %d", body, a.Status)
+		}
+	}
+	if len(f.angelegt) != 2 {
+		t.Errorf("zu viel angelegt: %d", len(f.angelegt))
+	}
+}
+
+func TestSpuleNeuGratisLimit(t *testing.T) {
+	f := &fake{fehler: &spooly.APIFehler{Status: 403, Code: "FILAMENT_LIMIT_REACHED", Message: "voll", Limit: 20, Aktuell: 20}}
+	a := rufe(t, Serve(func() Modul { return f }), "POST", "/spulen/neu", "", `{"material":"PLA","color":"#C0172F","remaining_g":250}`)
+	var p struct {
+		Code string
+		Params struct{ Limit, Current int }
+	}
+	if a.Status != 403 || json.Unmarshal(a.Body, &p) != nil || p.Code != "FILAMENT_LIMIT_REACHED" || p.Params.Limit != 20 || p.Params.Current != 20 {
+		t.Errorf("Limit: %d %s", a.Status, a.Body)
+	}
+}
+
+func TestKarteZeigtDieKnappstenUndDenMonat(t *testing.T) {
+	spule := func(id string, nr int, rest float64, stufe *string) spooly.Spule {
+		voll := 1000.0
+		return spooly.Spule{ID: id, Number: zahl(nr), Title: id, RemainingGrams: &rest, SpoolSizeGrams: &voll, FillLevel: stufe}
+	}
+	f := &fake{
+		spulen: []spooly.Spule{
+			spule("a", 1, 180, text("low")),
+			spule("b", 2, 900, nil),
+			spule("c", 3, 40, text("crit")),
+			spule("d", 4, 190, text("low")),
+			spule("e", 5, 150, text("low")),
+		},
+		statistik: spooly.Statistik{Currency: "EUR", Grams: 2140, FilamentCost: 61.8},
+	}
+	h := Serve(func() Modul { return f })
+	a := rufe(t, h, "GET", "/karte")
+	var r struct {
+		Spooly   string
+		Low      []karteSpule
+		LowCount int `json:"low_count"`
+		Month    *karteMonat
+	}
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Spooly != "ok" || r.LowCount != 4 || len(r.Low) != 3 {
+		t.Fatalf("karte: %d %s", a.Status, a.Body)
+	}
+	if r.Low[0].ID != "c" || r.Low[1].ID != "e" || r.Low[2].ID != "a" {
+		t.Errorf("Reihenfolge: %s", a.Body)
+	}
+	if r.Month == nil || r.Month.Grams != 2140 || r.Month.Cost == nil || *r.Month.Cost != 61.8 || r.Month.Currency != "EUR" {
+		t.Errorf("Monat: %+v", r.Month)
+	}
+
+	// Ohne Kopplung und bei Fehlern kommt eine leere Karte, keine Fehlermeldung.
+	f.state = "unpaired"
+	if a := rufe(t, h, "GET", "/karte"); json.Unmarshal(a.Body, &r) != nil || r.Spooly != "unpaired" || r.LowCount != 0 || r.Month != nil {
+		t.Errorf("ungekoppelt: %s", a.Body)
+	}
+	g := &fake{fehler: errors.New("netz")}
+	if a := rufe(t, Serve(func() Modul { return g }), "GET", "/karte"); a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Spooly != "unreachable" || len(r.Low) != 0 {
+		t.Errorf("Fehler: %d %s", a.Status, a.Body)
+	}
+}
+
+func TestWartungJeDruckerUndErledigtMitRueckgaengig(t *testing.T) {
+	spaeter := "2099-01-01T00:00:00+00:00"
+	f := &fake{
+		geraete: []abgleich.GeraetInfo{geraet("MK4S", 1), geraet("Core One", 1)},
+		plaetze: map[string]spooly.Plaetze{
+			"key-MK4S":     {PrinterID: "lan_1", Autopilot: true},
+			"key-Core One": {PrinterID: "lan_2", Autopilot: true},
+		},
+		wartung: spooly.Wartung{
+			Printers: []spooly.WartungDrucker{{PrinterID: "lan_1", Hours: 214.5, HoursConfirmed: true}},
+			Tasks: []spooly.WartungAufgabe{
+				{ID: "t-ok", PrinterID: "lan_1", Name: "Stangen", Status: "ok", Metric: "hours", Interval: 300, Remaining: 140},
+				{ID: "t-due", PrinterID: "lan_1", Name: "Riemen", Status: "due", Metric: "hours", Interval: 500, Remaining: -6},
+				{ID: "t-soon", PrinterID: "lan_1", Name: "Düse", Status: "soon", Metric: "hours", Interval: 250, Remaining: 12},
+				{ID: "t-pause", PrinterID: "lan_1", Name: "Lüfter", Status: "due", Metric: "hours", Interval: 400, Remaining: -1, SnoozedUntil: &spaeter},
+				{ID: "t-fremd", PrinterID: "lan_3", Name: "Anderer", Status: "due", Metric: "hours", Interval: 1, Remaining: -1},
+			},
+		},
+	}
+	h := Serve(func() Modul { return f })
+	a := rufe(t, h, "GET", "/wartung")
+	var r struct {
+		Spooly   string
+		Printers map[string]wartungDrucker
+	}
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil || r.Spooly != "ok" || len(r.Printers) != 2 {
+		t.Fatalf("wartung: %d %s", a.Status, a.Body)
+	}
+	mk := r.Printers["id-MK4S"]
+	if !mk.HasPlan || mk.Hours != 214.5 || !mk.HoursConfirmed || len(mk.Tasks) != 3 || mk.Tasks[0].ID != "t-due" || mk.Tasks[1].ID != "t-soon" || mk.Tasks[2].ID != "t-ok" {
+		t.Errorf("MK4S: %+v", mk)
+	}
+	if co := r.Printers["id-Core One"]; co.HasPlan || len(co.Tasks) != 0 {
+		t.Errorf("Core One ohne Plan: %+v", co)
+	}
+
+	var e struct {
+		ChangeID int `json:"change_id"`
+	}
+	if a := rufe(t, h, "POST", "/wartung/erledigt", "", `{"task_id":"t-due"}`); a.Status != 200 || json.Unmarshal(a.Body, &e) != nil || e.ChangeID != 9 || len(f.erledigt) != 1 || f.erledigt[0] != "t-due" {
+		t.Errorf("erledigt: %d %s %v", a.Status, a.Body, f.erledigt)
+	}
+	if a := rufe(t, h, "POST", "/wartung/rueckgaengig", "", `{"change_id":9}`); a.Status != 200 || len(f.zurueck) != 1 || f.zurueck[0] != 9 {
+		t.Errorf("rückgängig: %d %s %v", a.Status, a.Body, f.zurueck)
+	}
+	// Nach den Änderungen wird das Wartungsbuch neu gelesen.
+	rufe(t, h, "GET", "/wartung")
+	if n := countOf(f.aufrufe, "wartung"); n != 2 {
+		t.Errorf("Wartungsbuch %d mal gelesen, erwartet 2 (vorher, nachher)", n)
+	}
+
+	for _, fall := range []struct{ pfad, body string }{{"/wartung/erledigt", `{}`}, {"/wartung/rueckgaengig", `{}`}, {"/wartung/erledigt", `kaputt`}} {
+		if a := rufe(t, h, "POST", fall.pfad, "", fall.body); a.Status != 400 {
+			t.Errorf("%s %s: %d", fall.pfad, fall.body, a.Status)
+		}
+	}
+	f.fehler = &spooly.APIFehler{Status: 409, Code: "not_undoable", Message: "Nicht mehr rückgängig."}
+	if a := rufe(t, h, "POST", "/wartung/rueckgaengig", "", `{"change_id":9}`); a.Status != 409 {
+		t.Errorf("not_undoable: %d %s", a.Status, a.Body)
+	}
+}
+
+func TestJobsTragenKostenUndDruckerUndMaterial(t *testing.T) {
+	kosten := 0.42
+	f := &fake{
+		geraete: []abgleich.GeraetInfo{geraet("Core One", 1)},
+		spulen:  []spooly.Spule{{ID: "sp48", Number: zahl(48), Title: "Galaxy", Material: text("PLA"), ColorHex: text("#2B2A33")}},
+		auftraege: map[string][]spooly.JobDruck{
+			"key-Core One": {
+				{JobID: "pro", PrintID: "p1", Status: "success", Grams: 9.8, Gemessen: true, Cost: &kosten, Currency: "EUR", Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 9.8, Cost: &kosten}}},
+				{JobID: "gratis", PrintID: "p2", Status: "success", Grams: 9.8, Gemessen: true, Currency: "EUR", Spools: []spooly.DruckSpule{{ID: text("sp48"), Number: zahl(48), Title: "Galaxy", Grams: 9.8}}},
+			},
+		},
+	}
+	a := rufe(t, Serve(func() Modul { return f }), "GET", "/jobs", "ids=pro,gratis")
+	var r struct {
+		Jobs map[string]jobAnsicht
+	}
+	if a.Status != 200 || json.Unmarshal(a.Body, &r) != nil {
+		t.Fatalf("jobs: %d %s", a.Status, a.Body)
+	}
+	if j := r.Jobs["pro"]; j.Cost == nil || *j.Cost != 0.42 || j.Currency != "EUR" || j.DeviceID != "id-Core One" || j.PrintID != "p1" || len(j.Spools) != 1 || j.Spools[0].Cost == nil || j.Spools[0].Material != "PLA" {
+		t.Errorf("pro: %+v", j)
+	}
+	if j := r.Jobs["gratis"]; j.Cost != nil || j.Spools[0].Cost != nil || j.Currency != "EUR" {
+		t.Errorf("gratis: %+v", j)
 	}
 }

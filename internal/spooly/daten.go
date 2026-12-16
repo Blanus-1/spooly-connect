@@ -30,6 +30,8 @@ type Spule struct {
 	RemainingGrams *float64 `json:"remaining_grams"`
 	SpoolSizeGrams *float64 `json:"spool_size_grams"`
 	Location       *string  `json:"location"`
+	FillLevel      *string  `json:"fill_level"`
+	LabelPrinted   bool     `json:"label_printed"`
 }
 
 // PlatzSpule ist die Spule auf einem Platz (Vertrag 6a).
@@ -40,6 +42,7 @@ type PlatzSpule struct {
 	Material       *string  `json:"material"`
 	ColorHex       *string  `json:"color_hex"`
 	RemainingGrams *float64 `json:"remaining_grams"`
+	FillLevel      *string  `json:"fill_level"`
 }
 
 // Platz ist ein Platz eines Druckers. SlotID gehört zu PUT und DELETE auf
@@ -69,14 +72,17 @@ type JobDruck struct {
 	Gemessen bool         `json:"gemessen"`
 	Offen    bool         `json:"offen"`
 	Spools   []DruckSpule `json:"spools"`
+	Cost     *float64     `json:"cost"`
+	Currency string       `json:"currency"`
 }
 
 // DruckSpule ist ein Spulenanteil eines Drucks.
 type DruckSpule struct {
-	ID     *string `json:"id"`
-	Number *int    `json:"number"`
-	Title  string  `json:"title"`
-	Grams  float64 `json:"grams"`
+	ID     *string  `json:"id"`
+	Number *int     `json:"number"`
+	Title  string   `json:"title"`
+	Grams  float64  `json:"grams"`
+	Cost   *float64 `json:"cost"`
 }
 
 // Druck ist ein Druck aus GET /api/v1/prints.
@@ -199,4 +205,92 @@ func (c *Client) Uebernehmen(ctx context.Context, a UebernahmeAnfrage) (Uebernah
 	var r UebernahmeAntwort
 	err := c.do(ctx, http.MethodPost, "/api/v1/import/prusa-materials", a, &r)
 	return r, err
+}
+
+// NeueSpule ist der Körper von POST /api/v1/spools (Vertrag 7g): eine Spule
+// ohne NFC, Farbe aus den Farbfeldern.
+type NeueSpule struct {
+	Name           string  `json:"name,omitempty"`
+	ColorHex       string  `json:"color_hex"`
+	ColorName      string  `json:"color_name,omitempty"`
+	Material       string  `json:"material"`
+	SpoolSizeGrams float64 `json:"spool_size_grams"`
+	RemainingGrams float64 `json:"remaining_grams"`
+}
+
+// Aenderung ist die Antwort jeder ändernden Anfrage der API v1. Die Nummer
+// gehört zur Änderungsliste der Kopplung und zu 7e.
+type Aenderung struct {
+	ChangeID int         `json:"change_id"`
+	Summary  string      `json:"summary"`
+	Spool    *PlatzSpule `json:"spool"`
+}
+
+// Statistik ist, was die Karte vom Monat braucht (GET /api/v1/statistics).
+type Statistik struct {
+	Currency     string  `json:"currency"`
+	Grams        float64 `json:"grams"`
+	FilamentCost float64 `json:"filament_cost"`
+}
+
+// WartungAufgabe ist eine Aufgabe aus dem Wartungsbuch. Status ist due, soon
+// oder ok, Remaining wird im Maß von Metric gezählt und ist bei überfälligen
+// Aufgaben negativ.
+type WartungAufgabe struct {
+	ID           string  `json:"id"`
+	PrinterID    string  `json:"printer_id"`
+	Name         string  `json:"name"`
+	Status       string  `json:"status"`
+	Metric       string  `json:"metric"`
+	Interval     float64 `json:"interval"`
+	Remaining    float64 `json:"remaining"`
+	SnoozedUntil *string `json:"snoozed_until"`
+}
+
+// WartungDrucker ist der Stand eines Druckers im Wartungsbuch.
+type WartungDrucker struct {
+	PrinterID      string  `json:"printer_id"`
+	Hours          float64 `json:"hours"`
+	HoursConfirmed bool    `json:"hours_confirmed"`
+}
+
+// Wartung ist die Antwort von GET /api/v1/maintenance.
+type Wartung struct {
+	Printers []WartungDrucker `json:"printers"`
+	Tasks    []WartungAufgabe `json:"tasks"`
+}
+
+// SpuleAnlegen legt eine Spule an. Über das Gratis-Limit hinaus antwortet
+// Spooly mit 403 FILAMENT_LIMIT_REACHED.
+func (c *Client) SpuleAnlegen(ctx context.Context, n NeueSpule) (Aenderung, error) {
+	var a Aenderung
+	err := c.do(ctx, http.MethodPost, "/api/v1/spools", n, &a)
+	return a, err
+}
+
+// Statistik liest die Zahlen eines Monats.
+func (c *Client) Statistik(ctx context.Context, jahr, monat int) (Statistik, error) {
+	var s Statistik
+	err := c.do(ctx, http.MethodGet, "/api/v1/statistics?year="+strconv.Itoa(jahr)+"&month="+strconv.Itoa(monat), nil, &s)
+	return s, err
+}
+
+// Wartung liest das Wartungsbuch.
+func (c *Client) Wartung(ctx context.Context) (Wartung, error) {
+	var w Wartung
+	err := c.do(ctx, http.MethodGet, "/api/v1/maintenance", nil, &w)
+	return w, err
+}
+
+// WartungErledigt hakt eine Aufgabe mit ihrer Standardaktion ab.
+func (c *Client) WartungErledigt(ctx context.Context, aufgabe string) (Aenderung, error) {
+	var a Aenderung
+	err := c.do(ctx, http.MethodPost, "/api/v1/maintenance/tasks/"+url.PathEscape(aufgabe)+"/complete", struct{}{}, &a)
+	return a, err
+}
+
+// AenderungZurueck macht eine Änderung rückgängig, die dieser Schlüssel
+// gemacht hat (Vertrag 7e).
+func (c *Client) AenderungZurueck(ctx context.Context, id int) error {
+	return c.do(ctx, http.MethodPost, "/api/v1/lan/prusa-connect/changes/"+strconv.Itoa(id)+"/undo", struct{}{}, nil)
 }

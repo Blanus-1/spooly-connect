@@ -27,6 +27,9 @@ type Messpunkt struct {
 type Lauf struct {
 	JobID string            `json:"job_id"`
 	Start map[int]Messpunkt `json:"start"`
+
+	// Plan sind die Plan-Gramm je Platz laut Datei, falls sie beim Start lesbar waren.
+	Plan map[int]float64 `json:"plan,omitempty"`
 }
 
 // Messung ist der Verbrauch eines Platzes in einem Druck.

@@ -45,6 +45,11 @@ type Daten interface {
 	SlotLeeren(ctx context.Context, slotID string) error
 	Uebernehmen(ctx context.Context, a spooly.UebernahmeAnfrage) (spooly.UebernahmeAntwort, error)
 	Materials(ctx context.Context, platz materials.Platz) (materials.Bestand, error)
+	SpuleAnlegen(ctx context.Context, n spooly.NeueSpule) (spooly.Aenderung, error)
+	Statistik(ctx context.Context, jahr, monat int) (spooly.Statistik, error)
+	Wartung(ctx context.Context) (spooly.Wartung, error)
+	WartungErledigt(ctx context.Context, aufgabe string) (spooly.Aenderung, error)
+	AenderungZurueck(ctx context.Context, id int) error
 }
 
 type anfrage struct {
@@ -89,6 +94,11 @@ func Serve(modul func() Modul) wire.Handler {
 	setze(http.MethodGet, "/jobs", d.jobs)
 	setze(http.MethodGet, "/materials", d.materials)
 	setze(http.MethodPost, "/uebernahme", d.uebernahme)
+	setze(http.MethodPost, "/spulen/neu", d.spuleNeu)
+	setze(http.MethodGet, "/karte", d.karte)
+	setze(http.MethodGet, "/wartung", d.wartung)
+	setze(http.MethodPost, "/wartung/erledigt", d.erledigt)
+	setze(http.MethodPost, "/wartung/rueckgaengig", d.rueckgaengig)
 
 	return func(ctx context.Context, params json.RawMessage) (any, error) {
 		var req anfrage

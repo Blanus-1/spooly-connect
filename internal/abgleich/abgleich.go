@@ -298,6 +298,7 @@ func (a *App) ereignis(ctx context.Context, roh json.RawMessage) {
 		var s wire.JobStarted
 		if json.Unmarshal(ev.Data, &s) == nil {
 			a.jobBeginn(id, s)
+			a.planMerken(ctx, id, s)
 		}
 	case wire.TypeJobSettled:
 		var s wire.JobSettled
@@ -395,6 +396,34 @@ func merken(liste []string, id string) []string {
 // Datei in einem Speicher von Connect liegt. Scheitert es dreimal in Folge,
 // lassen wir es.
 func (a *App) plan(ctx context.Context, pfad string) map[int]float64 {
+	return a.planLesen(ctx, pfad, true)
+}
+
+// planMerken liest beim Start, was die Datei an Gramm vorsieht, damit die
+// Oberfläche beim laufenden Druck "von X g laut Datei" zeigen kann. Liegt die
+// Datei auf dem Drucker, bleibt der Plan leer. Das zählt nicht als Fehlversuch,
+// sonst wäre das Lesen am Ende eines Drucks aus dem Speicher bald aus.
+func (a *App) planMerken(ctx context.Context, id string, s wire.JobStarted) {
+	a.mu.Lock()
+	g := a.z.Geraete[id]
+	offen := g != nil && g.Lauf != nil && g.Lauf.JobID == s.JobID && g.Lauf.Plan == nil
+	a.mu.Unlock()
+	if !offen {
+		return
+	}
+	plan := a.planLesen(ctx, s.Path, false)
+	if len(plan) == 0 {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if g.Lauf != nil && g.Lauf.JobID == s.JobID {
+		g.Lauf.Plan = plan
+		a.speichernLog()
+	}
+}
+
+func (a *App) planLesen(ctx context.Context, pfad string, zaehlen bool) map[int]float64 {
 	speicher, rest, ok := strings.Cut(strings.TrimPrefix(pfad, "/"), "/")
 	a.mu.Lock()
 	aus := a.planFehler >= 3
@@ -407,7 +436,9 @@ func (a *App) plan(ctx context.Context, pfad string) map[int]float64 {
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if err != nil {
-		a.planFehler++
+		if zaehlen {
+			a.planFehler++
+		}
 		return nil
 	}
 	a.planFehler = 0
