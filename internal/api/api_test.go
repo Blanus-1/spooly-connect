@@ -612,7 +612,7 @@ func TestSpuleNeuGratisLimit(t *testing.T) {
 	f := &fake{fehler: &spooly.APIFehler{Status: 403, Code: "FILAMENT_LIMIT_REACHED", Message: "voll", Limit: 20, Aktuell: 20}}
 	a := rufe(t, Serve(func() Modul { return f }), "POST", "/spulen/neu", "", `{"material":"PLA","color":"#C0172F","remaining_g":250}`)
 	var p struct {
-		Code string
+		Code   string
 		Params struct{ Limit, Current int }
 	}
 	if a.Status != 403 || json.Unmarshal(a.Body, &p) != nil || p.Code != "FILAMENT_LIMIT_REACHED" || p.Params.Limit != 20 || p.Params.Current != 20 {

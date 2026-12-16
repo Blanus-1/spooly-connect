@@ -4,7 +4,9 @@ import type { ModuleHost } from '@prusa/connect-ui/slots';
 
 import {
   type Account,
+  type Card,
   type Job,
+  type Maintenance,
   type MaterialsStock,
   type Placement,
   type Routes,
@@ -21,6 +23,9 @@ export class Feed<T> {
   readonly #read: (signal: AbortSignal) => Promise<T>;
   readonly #signal: AbortSignal;
   #turn = 0;
+  #loadedAt = 0;
+  #failedAt = 0;
+  #running: Promise<void> | undefined;
 
   constructor(read: (signal: AbortSignal) => Promise<T>, signal: AbortSignal) {
     this.#read = read;
@@ -35,10 +40,32 @@ export class Feed<T> {
       if (mine !== this.#turn) return;
       this.value = value;
       this.fault = undefined;
+      this.#loadedAt = Date.now();
     } catch (thrown) {
       if (mine !== this.#turn || this.#signal.aborted) return;
       this.fault = thrown;
+      this.#failedAt = Date.now();
     }
+  }
+
+  /**
+   * Liest nur, wenn nichts da ist oder der Stand älter als ms ist. Für Flächen,
+   * die mehrfach auf einer Seite stehen und nicht im Takt fragen dürfen
+   * (Karte, Hinweise an der Druckerliste). Läuft schon ein Lesen, wartet es mit.
+   */
+  ensure(ms: number): Promise<void> {
+    if (this.#running) return this.#running;
+    const now = Date.now();
+    if (this.value !== undefined && now - this.#loadedAt < ms) return Promise.resolve();
+    // Nach einem Fehler nicht bei jeder Fläche sofort wieder fragen.
+    if (this.value === undefined && this.#failedAt !== 0 && now - this.#failedAt < 5_000) {
+      return Promise.resolve();
+    }
+    this.#running = this.load().finally(() => {
+      this.#running = undefined;
+    });
+
+    return this.#running;
   }
 
   /** Liest jetzt und danach alle ms. Die Funktion, die zurückkommt, hört auf. */
@@ -107,6 +134,11 @@ export class Jobs {
   }
 }
 
+/** Wer in der Jobliste den Hinweis "Kosten mit Pro" zeigt: nur eine Zelle zugleich. */
+export class ProHint {
+  owner = $state<string | undefined>(undefined);
+}
+
 /** Alles, was die Bildschirme von Spooly wissen. */
 export class Daten {
   readonly host: ModuleHost;
@@ -116,7 +148,12 @@ export class Daten {
   readonly spools: Feed<SpoolList>;
   readonly account: Feed<Account>;
   readonly materials: Feed<MaterialsStock>;
+  readonly card: Feed<Card>;
+  readonly maintenance: Feed<Maintenance>;
   readonly jobs: Jobs;
+  readonly proHint = new ProHint();
+  /** Das Gratis-Limit, sobald Spooly es beim Anlegen einer Spule genannt hat. */
+  limit = $state.raw<{ limit: number; current: number } | undefined>(undefined);
 
   constructor(host: ModuleHost) {
     this.host = host;
@@ -127,6 +164,8 @@ export class Daten {
     this.spools = new Feed((s) => r.spools(s), host.signal);
     this.account = new Feed(() => r.account(), host.signal);
     this.materials = new Feed((s) => r.materials(s), host.signal);
+    this.card = new Feed((s) => r.card(s), host.signal);
+    this.maintenance = new Feed((s) => r.maintenance(s), host.signal);
     this.jobs = new Jobs(r, host.signal);
   }
 }

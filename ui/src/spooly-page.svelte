@@ -20,7 +20,7 @@
 
   import type { Spool } from './api';
   import { heldDaten } from './daten.svelte';
-  import { isLow, matches } from './format';
+  import { isLowLevel, matches } from './format';
   import { heldHost } from './host';
   import ExtLink from './ext-link.svelte';
   import Icon from './icon.svelte';
@@ -69,7 +69,7 @@
   const list = $derived(
     spools.filter((s) => matches(s, query)).toSorted((a, b) => (b.number ?? 0) - (a.number ?? 0)),
   );
-  const lowCount = $derived(spools.filter((s) => isLow(s.remaining_g)).length);
+  const lowCount = $derived(spools.filter((s) => isLowLevel(s.fill_level)).length);
 
   const meta = (s: Spool): string =>
     [s.material, s.brand, stuck.get(s.id) ?? (s.location || t('page.noLocation'))]
@@ -155,7 +155,11 @@
         </div>
         <div>
           {#each list as s (s.id)}
-            <SpoolRow spool={s} meta={meta(s)} />
+            <SpoolRow
+              spool={s}
+              meta={meta(s)}
+              href={spoolyHref(daten, `/inventory/${encodeURIComponent(s.id)}`)}
+            />
           {:else}
             <p class="py-6 text-center text-sm text-muted-foreground">{t('page.none')}</p>
           {/each}

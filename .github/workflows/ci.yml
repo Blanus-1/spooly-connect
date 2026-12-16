@@ -25,17 +25,14 @@ jobs:
             exit 1
           fi
       - name: Version in main.go und module.yaml gleich
-        if: ${{ !cancelled() }}
         run: |
           code=$(sed -n 's/^const version = "\(.*\)"$/\1/p' main.go)
           manifest=$(sed -n 's/^version:[[:space:]]*//p' module.yaml | head -1)
           echo "main.go: $code, module.yaml: $manifest"
           test -n "$code" && test "$code" = "$manifest"
       - run: go vet ./...
-        if: ${{ !cancelled() }}
       # Die Konformitätsvektoren holt der Test aus dem Prusa-Repo, dafür muss das Netz da sein.
       - run: go test ./...
-        if: ${{ !cancelled() }}
 
   # Prusas Builder im Trockenlauf: baut alle Plattformen, prüft Manifest und
   # Binärköpfe und signiert mit einem Wegwerf-Schlüssel, lädt aber nichts hoch.

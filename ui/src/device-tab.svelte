@@ -3,7 +3,6 @@
   und Leeren gehen auch mitten im Druck, mit Rückgängig in der Meldung.
 -->
 <script lang="ts">
-  import { ApiError } from '@prusa/connect';
   import { describeFault, formatDuration } from '@prusa/connect-ui/i18n';
   import {
     Alert,
@@ -11,22 +10,20 @@
     AlertTitle,
     Card,
     CardContent,
-    ConfirmDialog,
     FaultAlert,
     Progress,
     Skeleton,
-    toast,
   } from '@prusa/connect-ui/primitives';
 
-  import type { Slot, Spool } from './api';
-  import ChooseSpoolDialog from './choose-spool-dialog.svelte';
+  import type { Slot } from './api';
   import { heldDaten } from './daten.svelte';
   import { grams } from './format';
   import { heldHost } from './host';
   import ExtLink from './ext-link.svelte';
   import Icon from './icon.svelte';
+  import SlotPicker from './slot-picker.svelte';
   import SlotRow from './slot-row.svelte';
-  import { hasHeads, slotLabel } from './slot-label';
+  import { hasHeads } from './slot-label';
   import { spoolyHref } from './spooly-link';
   import SpoolMark from './spool-mark.svelte';
 
@@ -45,56 +42,7 @@
   const spools = $derived(new Map((daten.spools.value?.spools ?? []).map((s) => [s.id, s])));
 
   let picking = $state.raw<Slot | undefined>(undefined);
-  let colorAsk = $state.raw<{ slot: Slot; spool: Spool } | undefined>(undefined);
   let fault = $state.raw<unknown>(undefined);
-
-  const put = async (slot: Slot, spool: Spool | null, confirm = false): Promise<void> => {
-    const id = slot.slot_id;
-    if (!id || !printer) return;
-    const before = slot.spool;
-    const label = slotLabel(t, printer, slot.nr);
-    picking = undefined;
-    fault = undefined;
-    try {
-      if (spool) await daten.routes.assign(id, spool.id, confirm);
-      else await daten.routes.empty(id);
-      await daten.placement.load();
-    } catch (thrown) {
-      // Die Farbe passt nicht zur Meldung des Druckers: erst fragen.
-      if (spool && thrown instanceof ApiError && thrown.code === 'andere_farbe') {
-        colorAsk = { slot, spool };
-      } else {
-        fault = thrown;
-      }
-
-      return;
-    }
-    toast.success(
-      spool
-        ? t('toast.assigned', { spool: spoolName(spool.number, spool.title), slot: label })
-        : t('toast.emptied', { slot: label }),
-      {
-        action: {
-          label: t('common.undo'),
-          onClick: () => void undo(id, before, label),
-        },
-      },
-    );
-  };
-
-  const undo = async (id: string, before: Slot['spool'], label: string): Promise<void> => {
-    try {
-      if (before) await daten.routes.assign(id, before.id, true);
-      else await daten.routes.empty(id);
-      await daten.placement.load();
-      toast.success(t('toast.undone', { slot: label }));
-    } catch (thrown) {
-      fault = thrown;
-    }
-  };
-
-  const spoolName = (number: number | null, title: string): string =>
-    number === null ? title : `#${number} ${title}`;
 
   const reachNotice = $derived.by(() => {
     switch (placement?.spooly) {
@@ -158,9 +106,19 @@
             <div class="flex flex-wrap items-baseline gap-x-3 text-sm">
               <span class="text-base font-medium tabular-nums">{grams(printer.print.grams)}</span>
               <span class="text-muted-foreground">
-                {t('device.soFarRemaining', { remaining: formatDuration(printer.print.remain_minutes * 60) })}
+                {printer.print.planned !== undefined
+                  ? t('device.soFarPlanned', {
+                      planned: grams(printer.print.planned),
+                      remaining: formatDuration(printer.print.remain_minutes * 60),
+                    })
+                  : t('device.soFarRemaining', {
+                      remaining: formatDuration(printer.print.remain_minutes * 60),
+                    })}
               </span>
             </div>
+          {/if}
+          {#if printer.print.planned === undefined}
+            <p class="text-xs text-muted-foreground">{t('device.needUnknown')}</p>
           {/if}
         </div>
       {/if}
@@ -196,26 +154,10 @@
 </Card>
 
 {#if printer}
-  <ChooseSpoolDialog
+  <SlotPicker
     {printer}
     slot={picking}
     onclose={() => (picking = undefined)}
-    onpick={(spool: Spool | null) => picking && void put(picking, spool)}
+    onfault={(thrown: unknown) => (fault = thrown)}
   />
 {/if}
-
-<ConfirmDialog
-  variant="confirm"
-  open={colorAsk !== undefined}
-  onOpenChange={(open: boolean) => {
-    if (!open) colorAsk = undefined;
-  }}
-  title={t('color.title')}
-  description={t('color.text', { material: colorAsk?.slot.material ?? '' })}
-  confirmLabel={t('color.confirm')}
-  onConfirm={() => {
-    const ask = colorAsk;
-    colorAsk = undefined;
-    if (ask) void put(ask.slot, ask.spool, true);
-  }}
-/>

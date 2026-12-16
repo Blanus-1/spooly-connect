@@ -25,6 +25,9 @@ export interface Status {
   last_contact?: number;
 }
 
+/** Wie knapp eine Spule ist, nach den Warnschwellen des Spooly-Kontos. Fehlt es, hat sie genug. */
+export type FillLevel = 'low' | 'crit';
+
 export interface Spool {
   id: string;
   number: number | null;
@@ -37,6 +40,8 @@ export interface Spool {
   remaining_g: number | null;
   full_g: number | null;
   location?: string;
+  fill_level?: FillLevel;
+  label_printed: boolean;
 }
 
 export interface SpoolList {
@@ -51,6 +56,8 @@ export interface SlotSpool {
   title: string;
   material?: string;
   color?: string;
+  remaining_g?: number | null;
+  fill_level?: FillLevel;
 }
 
 export interface Slot {
@@ -70,6 +77,8 @@ export interface PrintNow {
   remain_minutes: number;
   active?: number;
   grams?: number;
+  /** Plan-Gramm der ganzen Datei, nur wenn sie in einem Speicher von Connect liegt. */
+  planned?: number;
 }
 
 export interface PrinterSlots {
@@ -104,13 +113,86 @@ export interface JobSpool {
   number: number | null;
   title: string;
   color?: string;
+  material?: string;
   grams: number;
+  /** Anteil der Spule an den Kosten, leer ohne Pro, ohne Preis oder ohne Spule. */
+  cost?: number | null;
 }
 
 export interface Job {
   state: 'measured' | 'estimated' | 'running' | 'open' | 'unknown';
   grams?: number;
   spools?: JobSpool[];
+  cost?: number | null;
+  currency?: string;
+  device_id?: string;
+  print_id?: string;
+}
+
+export interface NewSpool {
+  slot_id: string;
+  name: string;
+  material: string;
+  color: string;
+  remaining_g: number;
+}
+
+export interface NewSpoolResult {
+  change_id: number;
+  assigned: boolean;
+  spool_id?: string;
+  number?: number | null;
+  title?: string;
+  assign_error?: string;
+}
+
+export interface LowSpool {
+  id: string;
+  number: number | null;
+  title: string;
+  color?: string;
+  finish?: string;
+  remaining_g: number | null;
+  full_g: number | null;
+  fill_level: FillLevel;
+}
+
+export interface Card {
+  spooly: SpoolyReach;
+  low: LowSpool[];
+  low_count: number;
+  month: {
+    year: number;
+    month: number;
+    grams: number;
+    cost: number | null;
+    currency: string;
+  } | null;
+}
+
+export type MaintMetric = 'hours' | 'prints' | 'kg' | 'days' | 'print_days';
+
+export interface MaintTask {
+  id: string;
+  name: string;
+  status: 'due' | 'soon' | 'ok';
+  metric: MaintMetric;
+  interval: number;
+  /** Was bleibt, im Maß der Aufgabe, negativ wenn überfällig. */
+  remaining: number;
+}
+
+export interface MaintPrinter {
+  has_plan: boolean;
+  hours: number;
+  hours_confirmed: boolean;
+  tasks: MaintTask[];
+}
+
+export interface Maintenance {
+  spooly: SpoolyReach;
+  /** Je Drucker, nach der ID in Connect. */
+  printers: Record<string, MaintPrinter>;
 }
 
 export interface Account {
@@ -212,6 +294,19 @@ export const routesOn = (host: ModuleHost) => {
       call<MaterialsStock>('GET', '/materials', {}, signal),
     takeover: (body: TakeoverRequest) =>
       call<Takeover>('POST', '/uebernahme', { body }),
+    createSpool: (body: NewSpool) =>
+      call<NewSpoolResult>('POST', '/spulen/neu', { body }),
+    card: (signal?: AbortSignal) => call<Card>('GET', '/karte', {}, signal),
+    maintenance: (signal?: AbortSignal) =>
+      call<Maintenance>('GET', '/wartung', {}, signal),
+    done: (taskId: string) =>
+      call<{ change_id: number }>('POST', '/wartung/erledigt', {
+        body: { task_id: taskId },
+      }),
+    undoChange: (changeId: number) =>
+      call<{ ok: true }>('POST', '/wartung/rueckgaengig', {
+        body: { change_id: changeId },
+      }),
   };
 };
 

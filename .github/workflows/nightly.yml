@@ -16,7 +16,7 @@ on:
         required: false
         default: ''
   push:
-    branches: [e2e, dev]
+    branches: [e2e, dev, wellen]
 
 permissions:
   contents: read
@@ -225,10 +225,22 @@ jobs:
           npm install --prefix "$RUNNER_TEMP/pw" --no-audit --no-fund --ignore-scripts "playwright@$PLAYWRIGHT_VERSION"
           "$RUNNER_TEMP/pw/node_modules/.bin/playwright" install --with-deps chromium
 
+      # Antippen wie eine Person: Spule wählen, neue Spule, Wartung erledigen.
+      - name: Spooly bedienen
+        env:
+          CONNECT_URL: http://${{ env.CONNECT_ADDR }}
+          FAKE_URL: http://${{ env.FAKE_ADDR }}
+          USER_NAME: ${{ env.TEST_USER }}
+          PASS: ${{ env.TEST_PASS }}
+          OUT: ${{ github.workspace }}/screens
+          NODE_PATH: ${{ runner.temp }}/pw/node_modules
+        run: node test/e2e/bedienen.cjs
+
       - name: Screenshots
         if: always()
         env:
           CONNECT_URL: http://${{ env.CONNECT_ADDR }}
+          FAKE_URL: http://${{ env.FAKE_ADDR }}
           USER_NAME: ${{ env.TEST_USER }}
           PASS: ${{ env.TEST_PASS }}
           OUT: ${{ github.workspace }}/screens
@@ -236,6 +248,7 @@ jobs:
         run: node test/e2e/screens.cjs
 
       - name: Meldungen von Fake-Spooly prüfen
+        if: always()
         run: test/e2e/pruefen.sh
 
       - name: Logs einsammeln

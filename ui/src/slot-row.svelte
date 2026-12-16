@@ -1,13 +1,17 @@
 <!--
   Ein Platz eines Druckers: Spule mit #ID und Rest, leer, oder vom Drucker
   gemeldet, aber in Spooly noch ohne Spule. Antippen öffnet "Spule wählen",
-  wenn Spooly den Platz ändern lässt.
+  wenn Spooly den Platz ändern lässt. Nachkaufen und Etikett drucken liegen
+  über der Zeile.
 -->
 <script lang="ts">
+  import { LINKED_ROW, ROW_LINK } from '@prusa/connect-ui/primitives';
+
   import type { PrinterSlots, Slot, Spool } from './api';
-  import { fillPercent, grams, isLow, lowState } from './format';
+  import { fillOf, fillPercent, grams, isLowLevel } from './format';
   import { heldHost } from './host';
   import { slotLabel } from './slot-label';
+  import SpoolActions from './spool-actions.svelte';
   import SpoolMark from './spool-mark.svelte';
 
   let {
@@ -18,7 +22,7 @@
   }: {
     printer: PrinterSlots;
     slot: Slot;
-    /** Die Spule aus der Liste, mit Rest und Füllstand, falls geladen. */
+    /** Die Spule aus der Liste, mit Rest, Füllstand und Etikett-Stand, falls geladen. */
     full: Spool | undefined;
     onpick: () => void;
   } = $props();
@@ -28,7 +32,8 @@
   const printing = $derived(printer.print !== undefined && slot.active);
   const editable = $derived(slot.slot_id !== undefined && slot.slot_id !== '');
   const spool = $derived(slot.spool);
-  const rest = $derived(full?.remaining_g ?? null);
+  const rest = $derived(spool?.remaining_g ?? full?.remaining_g ?? null);
+  const level = $derived(spool?.fill_level ?? full?.fill_level);
 
   const context = $derived.by(() => {
     const via = slot.nfc ? t('slot.viaNfc') : t('slot.assigned');
@@ -39,14 +44,10 @@
   });
 </script>
 
-<svelte:element
-  this={editable ? 'button' : 'div'}
-  type={editable ? 'button' : undefined}
-  onclick={editable ? onpick : undefined}
+<div
   class={[
     'flex w-full items-center gap-3 border-b border-border px-2 py-2.5 text-start last:border-b-0 pointer-coarse:min-h-touch-target',
-    editable &&
-      'cursor-pointer outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset',
+    editable && [LINKED_ROW, 'hover:bg-accent'],
     printing && 'bg-state-printing/40',
   ]}
 >
@@ -54,7 +55,7 @@
     <SpoolMark
       color={spool.color ?? slot.color}
       percent={full ? fillPercent(full) : 100}
-      low={lowState(rest)}
+      low={fillOf(level)}
       finish={full?.finish ?? ''}
     />
   {:else if slot.present}
@@ -64,9 +65,13 @@
   {/if}
 
   <span class="flex min-w-0 flex-1 flex-col gap-0.5">
-    <span
+    <svelte:element
+      this={editable ? 'button' : 'span'}
+      type={editable ? 'button' : undefined}
+      onclick={editable ? onpick : undefined}
       class={[
-        'text-sm leading-snug wrap-anywhere',
+        'text-start text-sm leading-snug wrap-anywhere outline-none',
+        editable && ROW_LINK,
         spool || slot.present ? 'font-medium' : 'text-muted-foreground',
       ]}
     >
@@ -79,7 +84,7 @@
       {:else}
         {t('slot.empty')}
       {/if}
-    </span>
+    </svelte:element>
     <span class="flex flex-wrap items-center gap-x-1.5 text-xs text-muted-foreground">
       {#each context.filter(Boolean) as part, i (i)}
         {#if i > 0}<span aria-hidden="true">·</span>{/if}
@@ -90,6 +95,11 @@
         {/if}
       {/each}
     </span>
+    {#if spool}
+      <SpoolActions
+        spool={{ id: spool.id, fill_level: level, label_printed: full?.label_printed }}
+      />
+    {/if}
   </span>
 
   {#if spool && rest !== null}
@@ -99,11 +109,11 @@
         <span class="text-xs text-muted-foreground"
           >{t('slot.soFar', { grams: grams(printer.print.grams) })}</span
         >
-      {:else if isLow(rest)}
+      {:else if isLowLevel(level)}
         <span class="text-xs font-semibold text-warning-text dark:text-warning"
           >{t('spool.low')}</span
         >
       {/if}
     </span>
   {/if}
-</svelte:element>
+</div>

@@ -23,7 +23,7 @@ platforms:
   - windows_amd64
 
 require:
-  core: ">=0.1.0-beta.3"
+  core: ">=0.1.0-beta.4"
   core-device.list: "*"
   core-device.get: "*"
   core-device.job_history: "*"
@@ -81,6 +81,31 @@ ui:
     device_tab:
       - id: spooly
         title: Spooly
+    device_header:
+      - id: knapp
+        title: Spooly
+    device_row:
+      - id: knapp
+        title: Spooly
+    device_card:
+      - id: wartung
+        title: Spooly
+    device_section:
+      - id: wartung
+        title: Spooly
     job_column:
       - id: grams
         title: Spooly
+    job_section:
+      - id: grams
+        title: Spooly
+    print_section:
+      - id: reicht
+        title: Spooly
+    cards:
+      - id: spooly
+        title: Spooly
+        description: Spools that run low and the use of this month.
+        icon: spool
+        size: { w: 4, h: 4 }
+        least: { w: 3, h: 3 }
