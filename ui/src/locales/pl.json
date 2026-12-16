@@ -147,6 +147,7 @@
   "common.back": "Wstecz",
   "spool.rebuy": "Kup ponownie",
   "spool.printLabel": "Drukuj etykietę",
+  "spool.noLabel": "bez etykiety",
   "device.lowOne": "1 szpula na wyczerpaniu: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# szpula na wyczerpaniu} few {# szpule na wyczerpaniu} many {# szpul na wyczerpaniu} other {# szpuli na wyczerpaniu}}: {where}",
   "device.lowCount": "{count, plural, one {# szpula na wyczerpaniu} few {# szpule na wyczerpaniu} many {# szpul na wyczerpaniu} other {# szpuli na wyczerpaniu}}",

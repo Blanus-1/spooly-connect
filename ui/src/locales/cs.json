@@ -147,6 +147,7 @@
   "common.back": "Zpět",
   "spool.rebuy": "Koupit znovu",
   "spool.printLabel": "Vytisknout štítek",
+  "spool.noLabel": "bez štítku",
   "device.lowOne": "1 cívka dochází: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# cívka dochází} few {# cívky docházejí} other {# cívek dochází}}: {where}",
   "device.lowCount": "{count, plural, one {# cívka dochází} few {# cívky docházejí} other {# cívek dochází}}",

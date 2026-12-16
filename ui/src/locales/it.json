@@ -147,6 +147,7 @@
   "common.back": "Indietro",
   "spool.rebuy": "Riacquista",
   "spool.printLabel": "Stampa etichetta",
+  "spool.noLabel": "senza etichetta",
   "device.lowOne": "1 bobina in esaurimento: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# bobina in esaurimento} other {# bobine in esaurimento}}: {where}",
   "device.lowCount": "{count, plural, one {# bobina in esaurimento} other {# bobine in esaurimento}}",

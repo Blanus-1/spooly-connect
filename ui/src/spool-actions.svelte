@@ -46,6 +46,9 @@
       >
     {/if}
     {#if label}
+      {#if spool.label_printed === false}
+        <span class="inline-flex items-center text-xs text-muted-foreground">{t('spool.noLabel')}</span>
+      {/if}
       <a
         href={spoolyHref(daten, `/labels?spool=${encodeURIComponent(spool.id)}`)}
         target="_blank"

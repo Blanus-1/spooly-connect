@@ -147,6 +147,7 @@
   "common.back": "Zurück",
   "spool.rebuy": "Nachkaufen",
   "spool.printLabel": "Etikett drucken",
+  "spool.noLabel": "ohne Etikett",
   "device.lowOne": "1 Spule knapp: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# Spule knapp} other {# Spulen knapp}}: {where}",
   "device.lowCount": "{count, plural, one {# Spule knapp} other {# Spulen knapp}}",

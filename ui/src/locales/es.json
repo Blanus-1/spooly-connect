@@ -147,6 +147,7 @@
   "common.back": "Atrás",
   "spool.rebuy": "Volver a comprar",
   "spool.printLabel": "Imprimir etiqueta",
+  "spool.noLabel": "sin etiqueta",
   "device.lowOne": "1 bobina con poco: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# bobina con poco} other {# bobinas con poco}}: {where}",
   "device.lowCount": "{count, plural, one {# bobina con poco} other {# bobinas con poco}}",

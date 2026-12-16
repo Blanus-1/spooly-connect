@@ -148,6 +148,7 @@
   "common.back": "Back",
   "spool.rebuy": "Buy again",
   "spool.printLabel": "Print label",
+  "spool.noLabel": "no label",
   "device.lowOne": "1 spool low: {slot}, {spool}",
   "device.lowMany": "{count, plural, one {# spool low} other {# spools low}}: {where}",
   "device.lowCount": "{count, plural, one {# spool low} other {# spools low}}",
