@@ -101,7 +101,8 @@ jobs:
 
       - name: Simulator und Fake-Spooly bauen
         run: |
-          (cd .core && go build -o ../bin/printersim ./tools/printersim)
+          # Der Simulator braucht das neuere Go von Prusa, setup-go setzt local.
+          (cd .core && GOTOOLCHAIN=auto go build -o ../bin/printersim ./tools/printersim)
           go build -o bin/fakespooly ./tools/fakespooly
 
       - name: Fake-Spooly starten
