@@ -150,7 +150,7 @@ jobs:
           test/e2e/server.sh start
           curl -fsS -c run/cookies.txt -X POST "http://$CONNECT_ADDR/api/v1/auth/login" -H 'content-type: application/json' \
             -d "{\"username\":\"$TEST_USER\",\"password\":\"$TEST_PASS\"}"
-          token=$(curl -fsS -b run/cookies.txt -X POST "http://$CONNECT_ADDR/api/v1/auth/credentials" -H 'content-type: application/json' -d '{"name":"e2e"}' | jq -r .token)
+          token=$(curl -fsS -b run/cookies.txt -X POST "http://$CONNECT_ADDR/api/v1/auth/credentials" -H 'content-type: application/json' -d '{"name":"e2e","scopes":["administer"]}' | jq -r .token)
           echo "::add-mask::$token"
           printf '%s' "$token" > run/token
           # Das Modul startet erst nach dem Health-Check, bis dahin antwortet Connect mit 503.
