@@ -51,7 +51,8 @@
     void daten.materials.load();
   });
   const inMaterials = $derived(daten.materials.value?.available ? daten.materials.value.spools.length : 0);
-  const offer = $derived(inMaterials > 0 && host.store.get('takeover-done') === undefined);
+  // Erst nach dem Laden des Speichers entscheiden, sonst blitzt das Angebot nach einer Übernahme kurz auf
+  const offer = $derived(inMaterials > 0 && host.store.loaded && host.store.get('takeover-done') === undefined);
 
   // In welchem Drucker eine Spule steckt.
   const stuck = $derived.by(() => {
