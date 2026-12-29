@@ -27,8 +27,9 @@ import (
 	"github.com/blanus-1/spooly-connect/internal/wire"
 )
 
-// version muss mit module.yaml übereinstimmen, die CI prüft das.
-const version = "0.1.0-beta.1"
+// version muss mit module.yaml übereinstimmen, die CI prüft das. Connect nimmt
+// nur MAJOR.MINOR.PATCH, ein Zusatz wie -beta.1 verhindert den Start.
+const version = "0.1.0"
 
 const (
 	modulName  = "spooly-connect"
