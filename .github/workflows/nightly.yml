@@ -145,7 +145,8 @@ jobs:
         working-directory: run
         run: |
           printf '{"spooly_url":"http://%s"}' "$FAKE_ADDR" > settings.json
-          ./prusa_connect_amd64 module add github.com/blanus-1/spooly-connect@0.1.0 \
+          version=$(sed -n 's/^version:[[:space:]]*//p' ../module.yaml | head -1)
+          ./prusa_connect_amd64 module add "github.com/blanus-1/spooly-connect@$version" \
             -config config/config.yaml -from ../release -settings settings.json -approve 2>&1 | tee module-add.log
           ./prusa_connect_amd64 module list -config config/config.yaml 2>&1 | tee module-list.log
 
