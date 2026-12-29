@@ -77,6 +77,7 @@ async function anmelden(browser, g, thema) {
     isMobile: g.mobil,
     hasTouch: g.mobil,
     colorScheme: thema,
+    deviceScaleFactor: g.schaerfe || 1,
     locale: 'en-US',
   });
   await context.addInitScript((t) => localStorage.setItem('theme', t), thema);
@@ -159,11 +160,72 @@ async function druckdialog(context) {
   await page.screenshot({ path: path.join(out, 'druckdialog.png') }).catch(() => {});
   bericht.push(notiz);
   await page.close();
+  return notiz.url;
+}
+
+// Bilder für den Katalog von Prusa: 1920 x 1200, hell, mit Namen statt der Testkennungen.
+const KATALOG_WORTE = [
+  ['MK4S E2EMMU-0000', 'MK4S with MMU3'],
+  ['CoreOne E2ECORE-0000', 'CORE One'],
+  ['E2E Spule', 'Fiberlogy Easy PLA Red'],
+  ['Fiberlogy Easy PLA Pastel Mint Vanilla Edition matt, Spule 2 von 3 aus dem Adventkalender', 'Fiberlogy Easy PLA Pastel Mint'],
+  ['Regal oben', 'Shelf A'],
+  ['Regal unten', 'Shelf B'],
+  ['Riemen spannen', 'Check belt tension'],
+  ['Düse prüfen', 'Check the nozzle'],
+  ['Lüfter reinigen', 'Clean the fans'],
+  ['Führungsstangen schmieren', 'Lubricate the rods'],
+  ['Nicht zugeordnet', 'Not assigned'],
+  ['tangle.bgcode', 'benchy.bgcode'],
+  ['lampenschirm.gcode', 'lampshade.gcode'],
+];
+async function katalogbilder(browser, dateiUrl) {
+  const g = { viewport: { width: 1280, height: 800 }, mobil: false, schaerfe: 1.5 };
+  const context = await anmelden(browser, g, 'light');
+  const liste = drucker(await (await context.request.get(base + '/api/v1/devices')).json());
+  const mmu = liste.find((d) => !/core/i.test(d.model || ''));
+  const page = await context.newPage();
+  const worte = (p) =>
+    p.evaluate((paare) => {
+      const lauf = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+      while (lauf.nextNode()) for (const [a, b] of paare) if (lauf.currentNode.data.includes(a)) lauf.currentNode.data = lauf.currentNode.data.replaceAll(a, b);
+    }, KATALOG_WORTE);
+  const bild = (name, pfad, text, danach, scroll) =>
+    seite(page, `katalog-${name}`, pfad, text, async (p) => {
+      if (danach) await danach(p);
+      if (scroll) await p.getByText(scroll).first().scrollIntoViewIfNeeded({ timeout: 4000 });
+      await p.waitForTimeout(800);
+      await worte(p);
+    });
+  const reiter = `/printers/${mmu.id}/${ns}.spooly`;
+  await bild('1-slots', reiter, '#61');
+  await bild('2-choose', reiter, '#63', async (p) => {
+    await p.getByRole('button', { name: /#63/ }).first().click();
+    await p.getByRole('dialog').getByText('Now in Slot 3').waitFor({ timeout: 8000 });
+  });
+  await bild('3-print', dateiUrl, 'lampenschirm.gcode', async (p) => {
+    await p.getByRole('button', { name: /print/i }).first().click({ timeout: 8000 });
+    await p.getByText('Does the spool last?').first().waitFor({ timeout: 10000 });
+    // nur den MK4S wählen
+    const kaesten = p.getByRole('dialog').getByRole('checkbox');
+    for (let i = 0; i < (await kaesten.count()); i++) {
+      const k = kaesten.nth(i);
+      const zeile = await k.evaluate((e) => e.closest('label, li, tr, [role=option]')?.textContent || e.getAttribute('aria-label') || '');
+      const soll = zeile.includes('E2EMMU');
+      if ((await k.isChecked()) !== soll) await k.click({ timeout: 4000 });
+    }
+    await p.waitForTimeout(2000);
+  }, 'Does the spool last?');
+  await bild('4-jobs', '/jobs', 'tangle');
+  await bild('5-maintenance', `/printers/${mmu.id}`, 'Riemen spannen', undefined, /Print hours/);
+  await bild('6-spools', `/m/${ns}/spooly`, '#48');
+  await context.close();
 }
 
 (async () => {
   const browser = await pw.chromium.launch();
   let dashboard = '';
+  let dateiUrl = '';
   for (const g of groessen) {
     for (const thema of themen) {
       const context = await anmelden(browser, g, thema);
@@ -201,10 +263,12 @@ async function druckdialog(context) {
       }
       await seite(page, `${k}-seite`, `/m/${ns}/spooly`, '#48');
       await seite(page, `${k}-dashboard`, '/', '#60');
-      if (k === 'dark-1440') await druckdialog(context);
+      if (k === 'dark-1440') dateiUrl = await druckdialog(context);
       await context.close();
     }
   }
+
+  if (dateiUrl) await katalogbilder(browser, dateiUrl.replace(base, ''));
 
   // Das Gratis-Konto: Kosten fehlen, der Hinweis "Kosten mit Pro" steht einmal.
   const gratis = await anmelden(browser, groessen[0], 'dark');
