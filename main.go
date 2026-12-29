@@ -28,7 +28,7 @@ import (
 )
 
 // version muss mit module.yaml übereinstimmen, die CI prüft das.
-const version = "0.1.0"
+const version = "0.1.0-beta.1"
 
 const (
 	modulName  = "spooly-connect"
